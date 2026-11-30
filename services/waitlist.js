@@ -43,6 +43,33 @@ import { DEFAULT_JOURNEY_JSON, JOURNEY_KEY } from "./stayJourney.js";
     share interest like delegate, exhibitor, and sponsor"): coming to TTFC 2027 as a delegate, first; "delegation" is
     bringing a group. */
 export const INTERESTS = Object.freeze(["delegate", "exhibitor", "sponsorship", "delegation"]);
+
+/* Which events a sign-up asked about (Nov 30 2026, website feedback: "Add a city picker to your Notify me forms", and
+   the ticket panel's "tell me when tickets open" for one event). Event keys as the CMS writes them
+   (eventKey.current, e.g. "ttfc-2027-montreal-briefing"); known ones get their website name. */
+export const EVENT_LABEL = Object.freeze({
+  "ttfc-2027-vancouver-briefing": "The City Briefing - Vancouver",
+  "ttfc-2027-montreal-briefing": "The City Briefing - Montreal",
+  "ttfc-2027-calgary-briefing": "The City Briefing - Calgary",
+  "ttfc-2027-toronto-briefing": "The City Briefing - Toronto",
+  "ttfc-2027-ottawa-briefing": "The City Briefing - Ottawa",
+  "ttfc-2027-toronto-main": "The Flagship Event - Toronto",
+});
+const EVENT_KEY = /^ttfc-\d{4}-[a-z][a-z0-9-]{1,40}$/;
+/** Valid event keys, lower-case, de-duplicated, at most 8 (anything else is dropped). */
+export function cleanEvents(list) {
+  const arr = Array.isArray(list) ? list : (typeof list === "string" && list ? [list] : []);
+  const out = [];
+  for (const x of arr) { const k = String(x ?? "").trim().toLowerCase(); if (EVENT_KEY.test(k) && !out.includes(k)) out.push(k); if (out.length >= 8) break; }
+  return out;
+}
+/** "The City Briefing - Montreal" for a known key, else the key made readable ("ttfc-2028-halifax-briefing" → "Halifax Briefing 2028"). */
+export function eventLabel(key) {
+  if (EVENT_LABEL[key]) return EVENT_LABEL[key];
+  const m = /^ttfc-(\d{4})-(.+)$/.exec(String(key || ""));
+  if (!m) return String(key || "");
+  return `${m[2].split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ")} ${m[1]}`;
+}
 /** Staff's words (the team email's subject, the admin list, the CSV). The page's and the person's email's words are
     the stay.interest_<value> keys. */
 export const INTEREST_LABEL = Object.freeze({ delegate: "Delegate", exhibitor: "Exhibitor", sponsorship: "Sponsorship", delegation: "Delegation" });
@@ -217,7 +244,7 @@ export function validateSignup(body) {
   const digits = phone ? phoneDigits(phone) : "";
   if (phone && (digits === null || digits.length < PHONE_DIGITS.min || digits.length > PHONE_DIGITS.max)) return fail("phone", ERRORS.phoneBad);
   if (b.consent !== true && b.consent !== "true") return fail("consent", "Please agree that we can contact you about TTFC 2027.");
-  return { ok: true, value: { name, company, email, phone, phoneDigits: digits, interests: cleanInterests(b.interests), source: cleanSource(b.source), consent: true } };
+  return { ok: true, value: { name, company, email, phone, phoneDigits: digits, interests: cleanInterests(b.interests), events: cleanEvents(b.events ?? b.event), source: cleanSource(b.source), consent: true } };
 }
 
 /** HMAC of the address with the tracking secret (the same address always gives the same value; it can't be read back). */
@@ -325,6 +352,7 @@ export function buildWaitlistAlert(row, { updated = false, now = new Date(), adm
     ["Email", email, `<a href="mailto:${esc(email)}" style="color:#7a3fd1;">${esc(email)}</a>`],
     ["Phone", cleanText(row?.phone) || "Not given", tel ? `<a href="${esc(tel)}" style="color:#7a3fd1;">${esc(cleanText(row?.phone))}</a>` : undefined],
     ["Interested in", interestText],
+    ...(cleanEvents(row?.events).length ? [["Tell them about", cleanEvents(row?.events).map(eventLabel).join(", ")]] : []),
     ...(updated && last.join() !== interests.join() ? [["Ticked this time", last.length ? last.map((k) => INTEREST_LABEL[k]).join(", ") : "Nothing"]] : []),
     ["Signed up from", sources.length > 1 ? `${source} (also: ${sources.filter((s) => s !== row?.source).map((s) => SOURCE_LABEL[s]).join(", ")})` : source],
     ["Time", `${torontoTime(row?.lastSubmittedAt || now)} (Toronto)`],
@@ -379,7 +407,7 @@ const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Mongo filter for the admin list: ?q= part of the email, name, company or phone, ?interest= delegate | exhibitor |
     sponsorship | delegation | attending (nothing ticked), ?source=. */
-export function waitlistFilter({ q, interest, source } = {}) {
+export function waitlistFilter({ q, interest, source, event } = {}) {
   const f = {};
   const text = cleanText(q).slice(0, 100);
   if (text) {
@@ -397,6 +425,8 @@ export function waitlistFilter({ q, interest, source } = {}) {
   else if (i === "attending") f.interests = { $size: 0 };
   const s = String(source ?? "").trim().toLowerCase();
   if (SOURCES.includes(s)) f.sources = s;
+  const ev = cleanEvents([event])[0];
+  if (ev) f.events = ev;
   return f;
 }
 
@@ -413,6 +443,8 @@ export function waitlistRow(d) {
     tel: telHref(d.phone),
     interests: cleanInterests(d.interests),
     interestLabels: cleanInterests(d.interests).map((k) => INTEREST_LABEL[k]),
+    events: cleanEvents(d.events),
+    eventLabels: cleanEvents(d.events).map(eventLabel),
     source: d.source || "website",
     sources: (d.sources || []).filter((s) => SOURCES.includes(s)),
     count: d.count || 1,
@@ -436,7 +468,7 @@ export function waitlistCounts({ total = 0, byInterest = [], attending = 0, bySo
 /** One yes / no column per interest, in INTERESTS order (Delegate, Exhibitor, Sponsorship, Delegation). */
 export const CSV_HEAD = [
   "Signed up (Toronto)", "Last sign-up (Toronto)", "Name", "Company", "Email", "Phone", ...INTERESTS.map((k) => INTEREST_LABEL[k]), "Interested in",
-  "Signed up from", "Sign-ups", "Team emailed", "Confirmation email",
+  "Signed up from", "Events", "Sign-ups", "Team emailed", "Confirmation email",
 ];
 
 const csvTime = (d) => (d ? torontoTime(d) : "");
@@ -449,6 +481,7 @@ export function waitlistCsv(rows) {
       ...INTERESTS.map((k) => r.interests.includes(k)),
       r.interestLabels.join(", ") || "Attending",
       [...new Set([r.source, ...r.sources])].map((s) => SOURCE_LABEL[s] || s).join(", "),
+      r.eventLabels.join(", "),
       r.count, r.alertStatus || "", r.confirmStatus || "",
     ].map(csvCell).join(",");
   });

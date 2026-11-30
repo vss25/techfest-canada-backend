@@ -130,7 +130,7 @@ export function makeWaitlistHandler({
       }
 
       // Not saved: the team's email is the only copy, so wait for it.
-      const sent = await alertTeam({ ...v, interests: v.interests, lastInterests: v.interests, sources: [v.source], count: 1, createdAt: at, lastSubmittedAt: at }, false, at);
+      const sent = await alertTeam({ ...v, interests: v.interests, events: v.events || [], lastInterests: v.interests, sources: [v.source], count: 1, createdAt: at, lastSubmittedAt: at }, false, at);
       if (sent.ok) return res.status(200).json(ok);
       return res.status(500).json({ ok: false, error: FAILED });
     } catch (err) {

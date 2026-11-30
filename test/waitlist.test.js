@@ -68,7 +68,7 @@ const GOOD = {
 test("validateSignup: only the email is required; a phone that is given has 7–20 digits after + spaces dashes parens; consent; known ticks only", () => {
   const ok = validateSignup(GOOD);
   assert.equal(ok.ok, true);
-  assert.deepEqual(ok.value, { name: "Jane Doe", company: "Acme Inc.", email: "jane@acme.example", phone: "+1 (416) 555-0100", phoneDigits: "14165550100", interests: ["exhibitor", "sponsorship"], source: "ios", consent: true });
+  assert.deepEqual(ok.value, { name: "Jane Doe", company: "Acme Inc.", email: "jane@acme.example", phone: "+1 (416) 555-0100", phoneDigits: "14165550100", interests: ["exhibitor", "sponsorship"], events: [], source: "ios", consent: true });
   const field = (b) => validateSignup({ ...GOOD, ...b });
   assert.deepEqual([field({ email: "" }).field, field({ email: "" }).error], ["email", "Enter your email address."]);
   for (const email of ["jane", "jane@acme", "jane@@acme.example", "jane acme@x.example", `${"a".repeat(250)}@x.example`]) {
@@ -272,8 +272,8 @@ test("admin list: filter by interest (or attending), source and search; rows; co
     { total: 5, attending: 2, delegate: 0, exhibitor: 0, sponsorship: 3, delegation: 0, website: 0, webapp: 0, ios: 1, android: 0, programme: 0 });
   const csv = waitlistCsv([d, { ...d, _id: "a2", name: "", company: "=HYPERLINK(1)", email: "=cmd@x.example", interests: [] }]);
   const lines = csv.replace(/^﻿/, "").split("\n");
-  assert.equal(lines[0], "Signed up (Toronto),Last sign-up (Toronto),Name,Company,Email,Phone,Delegate,Exhibitor,Sponsorship,Delegation,Interested in,Signed up from,Sign-ups,Team emailed,Confirmation email");
-  assert.match(lines[1], /,Jane Doe,"Acme, Inc\.",jane@acme\.example,416-555-0100,No,Yes,No,No,Exhibitor,"Website, iOS app",2,,$/);
+  assert.equal(lines[0], "Signed up (Toronto),Last sign-up (Toronto),Name,Company,Email,Phone,Delegate,Exhibitor,Sponsorship,Delegation,Interested in,Signed up from,Events,Sign-ups,Team emailed,Confirmation email");
+  assert.match(lines[1], /,Jane Doe,"Acme, Inc\.",jane@acme\.example,416-555-0100,No,Yes,No,No,Exhibitor,"Website, iOS app",,2,,$/);
   assert.match(lines[2], /,,'=HYPERLINK\(1\),'=cmd@x\.example,/, "no name; formulas neutralised");
   assert.match(lines[2], /,Attending,/);
 });
@@ -583,5 +583,36 @@ test("delegate: the first interest everywhere (delegate, exhibitor, sponsorship,
   const csv = waitlistCsv([{ _id: "d1", name: "Dee Lee", email: "dee@acme.example", interests: ["delegate"], source: "ios", sources: ["ios"], count: 1, createdAt: new Date("2026-10-27T15:00:00Z") }]);
   const [head, row] = csv.replace(/^﻿/, "").split("\n");
   assert.match(head, /,Phone,Delegate,Exhibitor,Sponsorship,Delegation,Interested in,/);
-  assert.match(row, /,dee@acme\.example,,Yes,No,No,No,Delegate,iOS app,1,/);
+  assert.match(row, /,dee@acme\.example,,Yes,No,No,No,Delegate,iOS app,,1,/);
+});
+
+/* ---------- Which events a sign-up asked about (Nov 30 2026) ---------- */
+import { cleanEvents as _cleanEvents, eventLabel as _eventLabel } from "../services/waitlist.js";
+
+test("events: valid event keys are kept, tidied and de-duplicated; anything else is dropped", () => {
+  assert.deepEqual(_cleanEvents(["ttfc-2027-montreal-briefing", " TTFC-2027-Montreal-Briefing ", "bad key", 5, "ttfc-27-x"]), ["ttfc-2027-montreal-briefing"]);
+  assert.deepEqual(_cleanEvents("ttfc-2027-toronto-main"), ["ttfc-2027-toronto-main"]);
+  assert.deepEqual(_cleanEvents(undefined), []);
+  assert.equal(_cleanEvents(Array.from({ length: 12 }, (_, i) => `ttfc-2027-city${i}-briefing`)).length, 8);
+});
+
+test("events: known keys get the website's name, others a readable one", () => {
+  assert.equal(_eventLabel("ttfc-2027-montreal-briefing"), "The City Briefing - Montreal");
+  assert.equal(_eventLabel("ttfc-2027-toronto-main"), "The Flagship Event - Toronto");
+  assert.equal(_eventLabel("ttfc-2028-halifax-briefing"), "Halifax Briefing 2028");
+});
+
+test("events: a sign-up carries its events (events: [] or one event:), the admin filter and row show them", async () => {
+  const { validateSignup: v, waitlistFilter: f, waitlistRow: r, buildWaitlistAlert: alert, waitlistCsv: csv } = await import("../services/waitlist.js");
+  const a = v({ email: "a@example.com", consent: true, events: ["ttfc-2027-calgary-briefing"] });
+  assert.equal(a.ok, true); assert.deepEqual(a.value.events, ["ttfc-2027-calgary-briefing"]);
+  const b = v({ email: "b@example.com", consent: true, event: "ttfc-2027-ottawa-briefing" });
+  assert.deepEqual(b.value.events, ["ttfc-2027-ottawa-briefing"]);
+  assert.deepEqual(v({ email: "c@example.com", consent: true }).value.events, []);
+  assert.equal(f({ event: "ttfc-2027-calgary-briefing" }).events, "ttfc-2027-calgary-briefing");
+  assert.equal(f({ event: "nope" }).events, undefined);
+  const row = r({ _id: "1", email: "a@example.com", events: ["ttfc-2027-calgary-briefing"] });
+  assert.deepEqual(row.eventLabels, ["The City Briefing - Calgary"]);
+  assert.match(alert({ email: "a@example.com", events: ["ttfc-2027-calgary-briefing"] }).text, /Tell them about.*The City Briefing - Calgary/);
+  assert.match(csv([{ _id: "1", email: "a@example.com", events: ["ttfc-2027-calgary-briefing"] }]), /The City Briefing - Calgary/);
 });

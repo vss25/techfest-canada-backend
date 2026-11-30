@@ -18,6 +18,7 @@ const waitlistSignupSchema = new mongoose.Schema(
     phoneDigits: { type: String, default: "" },    // digits only (7–20), "" without a phone
     interests: { type: [String], default: [] },    // delegate | exhibitor | sponsorship | delegation: everything ticked so far
     lastInterests: { type: [String], default: [] },// what they ticked the last time
+    events: { type: [String], default: [] },       // event keys they asked to hear about (ttfc-2027-montreal-briefing…), Nov 30 2026
     source: { type: String, default: "website" },  // the last time: website | webapp | ios | android | programme (the website's /programme page)
     sources: { type: [String], default: [] },      // every place they signed up from
     consent: { type: Boolean, default: false },
