@@ -299,11 +299,11 @@ test("the CSV is for management (it holds phone numbers) and is audited", { skip
   const lines = r.body.replace(/^﻿/, "").split("\n");
   assert.equal(lines.length, 3, "the header and the two sponsorship sign-ups");
   assert.match(lines[0], /^Signed up \(Toronto\),Last sign-up \(Toronto\),Name,Company,Email,Phone,Delegate,Exhibitor,Sponsorship,Delegation/);
-  assert.ok(lines.some((l) => l.includes("Jane Doe,Acme Robotics,jane.doe@acme.example,416-555-0199,No,Yes,Yes,Yes,\"Exhibitor, Sponsorship, Delegation\",\"iOS app, Website\",3,sent,sent")), lines.join("\n"));
+  assert.ok(lines.some((l) => l.includes("Jane Doe,Acme Robotics,jane.doe@acme.example,416-555-0199,No,Yes,Yes,Yes,\"Exhibitor, Sponsorship, Delegation\",\"iOS app, Website\",,3,sent,sent")), lines.join("\n"));
   assert.ok(lines.some((l) => l.includes(",Quinn Ito,Globex,quinn@acme.example,")));
   // Blanks are empty cells (just an email given).
   const att = await call("GET", "/api/console/waitlist/export?interest=attending", { as: mia });
-  assert.ok(att.body.split("\n").some((l) => l.includes(",,,solo@acme.example,,No,No,No,No,Attending,Website,1,")), att.body);
+  assert.ok(att.body.split("\n").some((l) => l.includes(",,,solo@acme.example,,No,No,No,No,Attending,Website,,1,")), att.body);
   assert.ok(await M.AdminAudit.exists({ action: "waitlist_export", adminName: "Mia Manager" }));
 });
 

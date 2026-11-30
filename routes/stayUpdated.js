@@ -17,6 +17,7 @@ import {
 
    Public (no sign-in), mounted at /api/stay-updated:
      POST /  { name, company, email, phone, interests: ["delegate"|"exhibitor"|"sponsorship"|"delegation"],
+               events: ["ttfc-2027-montreal-briefing", …] (optional, Nov 30 2026: which events to hear about),
                source: website|webapp|ios|android|programme, consent: true, _hp }
              Only the email is required (Oct 24 2026); a name (2–80: letters, spaces, - ' ’ .), company (≤ 120) or
              phone (7–20 digits) that is given must be right; empty = "" (a repeat keeps what was saved)
@@ -72,7 +73,7 @@ export const waitlistStore = {
           lastInterests: v.interests, source: v.source,
           consent: true, consentAt: at, ipHash, userAgent, lastSubmittedAt: at,
         },
-        $addToSet: { interests: { $each: v.interests }, sources: v.source, ...earlierUpdate(before, v) },
+        $addToSet: { interests: { $each: v.interests }, sources: v.source, events: { $each: v.events || [] }, ...earlierUpdate(before, v) },
         $inc: { count: 1 },
       },
       { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
