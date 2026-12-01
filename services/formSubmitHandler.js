@@ -42,7 +42,7 @@ export function makeFormSubmitHandler({
   log = console,
 }) {
   async function deliver(doc) {
-    const to = formsInbox(env);
+    const to = formsInbox(env, doc);
     const mail = buildFormEmail(doc, { adminUrl });
     try {
       const r = await send({ to, ...mail });

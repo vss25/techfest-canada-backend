@@ -157,6 +157,16 @@ test("inbox defaults to baldeep@ and FORMS_INBOX overrides", () => {
   assert.deepEqual(formsInbox({ FORMS_INBOX: "not an email" }), ["baldeep@thetechfestival.com"]);
 });
 
+test("a Contact page message filed under Media goes to marcom@ (MEDIA_INBOX overrides)", () => {
+  const media = { form: "inquiry", fields: { topic: "Media", page: "contact" } };
+  assert.deepEqual(formsInbox({}, media), ["marcom@thetechfestival.com"]);
+  assert.deepEqual(formsInbox({ FORMS_INBOX: "a@x.com" }, media), ["marcom@thetechfestival.com"]);
+  assert.deepEqual(formsInbox({ MEDIA_INBOX: "press@x.com" }, media), ["press@x.com"]);
+  assert.deepEqual(formsInbox({}, { form: "inquiry", fields: { topic: "General" } }), ["baldeep@thetechfestival.com"]);
+  assert.deepEqual(formsInbox({}, { form: "inquiry", fields: { topic: "Tickets" } }), ["baldeep@thetechfestival.com"]);
+  assert.deepEqual(formsInbox({}, { form: "partnership", fields: {} }), ["baldeep@thetechfestival.com"]);
+});
+
 /* ---------- the email ---------- */
 test("escaping and safe links", () => {
   assert.equal(esc(`<a href="x">'&'</a>`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
