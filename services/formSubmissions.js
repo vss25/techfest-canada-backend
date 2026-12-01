@@ -174,9 +174,25 @@ export function formBotReason(v, body = {}) {
   return why.replace("firstName", "first name").replace("lastName", "last name").replace("jobTitle", "job title");
 }
 
-/** Who gets the emails. FORMS_INBOX overrides (comma-separate for several). */
-export function formsInbox(env = process.env) {
-  const list = String(env?.FORMS_INBOX || "").split(",").map((s) => cleanText(s).toLowerCase()).filter((s) => EMAIL_RE.test(s));
+/* Media and press (the owner, Nov 30 2026: "media queries should go to marcom@thetechfestival.com"): a Contact
+   page message with the Media topic goes to MEDIA_INBOX instead. */
+export const MEDIA_INBOX = "marcom@thetechfestival.com";
+
+const inboxList = (raw) => String(raw || "").split(",").map((s) => cleanText(s).toLowerCase()).filter((s) => EMAIL_RE.test(s));
+
+/** True for a message the visitor filed under Media (the Contact page sends fields.topic = "Media"). */
+export function isMediaEnquiry(doc) {
+  return /^media\b/i.test(cleanText(doc?.fields?.topic || ""));
+}
+
+/** Who gets the emails. FORMS_INBOX overrides (comma-separate for several); media enquiries go to
+    MEDIA_INBOX (env MEDIA_INBOX overrides). */
+export function formsInbox(env = process.env, doc = null) {
+  if (doc && isMediaEnquiry(doc)) {
+    const media = inboxList(env?.MEDIA_INBOX);
+    return media.length ? media : [MEDIA_INBOX];
+  }
+  const list = inboxList(env?.FORMS_INBOX);
   return list.length ? list : [FORMS_INBOX];
 }
 
