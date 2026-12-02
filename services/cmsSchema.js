@@ -211,6 +211,7 @@ export const CMS_FIELDS = {
     heroText: str(400),
     heroImage: img,
     heroVideoUrl: url,
+    heroVideoMobileUrl: url,                  // Dec 2 2026: the portrait cut phones play instead of the wide video
     primaryCtaLabel: str(40),
     primaryCtaUrl: str(300),
     secondaryCtaLabel: str(40),
