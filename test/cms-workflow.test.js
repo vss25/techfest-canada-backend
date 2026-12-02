@@ -23,6 +23,9 @@ test("cleanDoc drops system and computed fields and uses the published id", () =
   assert.deepEqual(cleanDoc({ _id: "drafts.a", _type: "speaker", _rev: "r", _updatedAt: "t", name: "A", imageUrl: "x", imageDims: {}, hasDraft: true, staged: true }),
     { _id: "a", _type: "speaker", name: "A" });
   assert.equal(cleanDoc(null), null);
+  // Stored links that happen to end in "Url" are kept (an Admin save used to drop the event's banner video).
+  assert.deepEqual(cleanDoc({ _id: "e", _type: "event", heroVideoUrl: "v.mp4", heroImageUrl: "x", whyVideoUrl: "w.mp4" }),
+    { _id: "e", _type: "event", heroVideoUrl: "v.mp4", whyVideoUrl: "w.mp4" });
 });
 
 test("applyPatch sets and unsets top-level fields without touching the original", () => {
