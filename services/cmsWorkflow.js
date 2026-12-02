@@ -7,12 +7,19 @@ import { publishedId } from "./cmsDrafts.js";
 
 const SYSTEM = ["_rev", "_createdAt", "_updatedAt"];
 
+/** Picture fields → the CDN address the list query / withAssetUrls adds beside them ("imageUrl"). */
+const IMAGE_FIELDS = { image: "imageUrl", imageOriginal: "imageOriginalUrl", logo: "logoUrl", heroImage: "heroImageUrl", citySkyline: "citySkylineUrl", whyImage: "whyImageUrl", whyPoster: "whyPosterUrl" };
+/** Fields the panel computes for display, never stored: dropped before a save is built on a document. */
+const COMPUTED = new Set([...Object.values(IMAGE_FIELDS), "imageDims", "logoDims", "hasDraft", "unpublished", "staged"]);
+
 /** A document without Sanity's system fields and with its published id. */
 export function cleanDoc(doc) {
   if (!doc || typeof doc !== "object") return null;
   const out = JSON.parse(JSON.stringify(doc));
   for (const k of SYSTEM) delete out[k];
-  for (const k of Object.keys(out)) if (/Url$|Dims$/.test(k) || k === "hasDraft" || k === "unpublished" || k === "staged") delete out[k];
+  // Only the panel's computed fields go (Dec 1 2026): real stored links such as an event's heroVideoUrl, a
+  // video's thumbnailUrl or the home page's CTA links stay, or saving any other field would drop them.
+  for (const k of Object.keys(out)) if (COMPUTED.has(k)) delete out[k];
   if (out._id) out._id = publishedId(out._id);
   return out;
 }
@@ -51,7 +58,6 @@ export function assetDims(ref) {
   return { width, height, aspectRatio: height ? width / height : 1 };
 }
 
-const IMAGE_FIELDS = { image: "imageUrl", imageOriginal: "imageOriginalUrl", logo: "logoUrl", heroImage: "heroImageUrl", citySkyline: "citySkylineUrl", whyImage: "whyImageUrl", whyPoster: "whyPosterUrl" };
 
 /** A work-in-progress document with the list query's computed fields filled in. */
 export function withAssetUrls(doc, project, dataset) {
