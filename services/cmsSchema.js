@@ -24,6 +24,9 @@ const steps = { kind: "steps" };                        // [{ label, when?, done
 const video = { kind: "video" };
 const copyTexts = { kind: "copyTexts" };                // website wording changes: [{ match, page?, text }]
 const copyMedia = { kind: "copyMedia" };
+const copyLinks = { kind: "copyLinks" };                // where website links go: [{ match, page?, url }] (Dec 1 2026)
+const invitedGroups = { kind: "invitedGroups" };        // an event's "Who's invited": [{ title, cats: [{ title, orgs: [{ name, logo?, named? }] }] }]
+const pressItems = { kind: "pressItems" };              // the Newsroom: [{ date, kind, source, title, url, read?, coverage?, reach? }]
 const tags = { kind: "tags" };                          // a short list of names or keys: ["ai", "Space Tech"], at most 8, each up to 40 characters
 const homeSections = { kind: "homeSections" };       // the home page's sections in order, each shown or hidden: [{ key, on }]                // website picture / video swaps: [{ match, page?, url, alt? }]                        // a YouTube / Vimeo link (services/videoLinks.js); sets provider + videoId too
 
@@ -177,6 +180,12 @@ export const CMS_FIELDS = {
     standInPartners: refs,
     standInPartnersHeading: str(120),
     standInPartnersText: str(500),
+    // Dec 1 2026, the owner ("I want to be able to edit everything on the current website from the admin panel"):
+    // the Exhibit page shows "Coming soon" until this is on; then its booth packages and floor plan.
+    exhibitOpen: bool,
+    // "Who's invited" on the event page (empty = the website's built-in list, if it has one) and the note under it.
+    invited: invitedGroups,
+    invitedNote: str(400),
   },
   // A YouTube or Vimeo video shown on the website (Nov 18 2026). Only the link is stored; the
   // provider streams it. Where it shows: the home page, the Media page, chosen events, chosen speakers.
@@ -234,7 +243,9 @@ export const CMS_FIELDS = {
      built-in wording (`match`, the text as built in) or one built-in picture / video (`match`, its address) with the
      staff's own, on every page or only on `page`. The website applies them (frontend src/lib/siteCopy.js); with no
      rows it shows its built-in content. Draft → staging → publish like every other type. */
-  siteCopy: { texts: copyTexts, media: copyMedia },
+  siteCopy: { texts: copyTexts, media: copyMedia, links: copyLinks },
+  // The Newsroom's press releases and coverage (Dec 1 2026): one document, id "newsroom". Empty = the website's built-in list.
+  newsroom: { items: pressItems },
 };
 
 export const CMS_TYPES = Object.keys(CMS_FIELDS);
@@ -356,6 +367,101 @@ export function cleanCopyMedia(v) {
   }
   if (seen.size > COPY_MEDIA_MAX) return { error: `at most ${COPY_MEDIA_MAX} pictures and videos` };
   return { rows: [...seen.values()].map((r, i) => ({ _key: keyFor2(r.match, i), ...r })) };
+}
+
+export const COPY_LINK_MAX = 300;
+/** A link the website may use: https://…, mailto:…, tel:… or a page of the site ("/contact"); "" when it isn't one. */
+export function cleanHref(x) {
+  const u = String(x ?? "").trim();
+  if (!u || u.length > 1000 || /[\s"'<>\\]/.test(u)) return "";
+  if (/^\/(?!\/)/.test(u)) return u;
+  if (/^mailto:[^@]+@[^@]+\.[^@]+$/i.test(u) || /^tel:\+?[0-9().\- ]{5,30}$/i.test(u)) return u;
+  try { return new URL(u).protocol === "https:" ? u : ""; } catch { return ""; }
+}
+
+/** Where website links go → [{ _key, match, page?, url }]. `match` is the link's built-in address. Pure. */
+export function cleanCopyLinks(v) {
+  if (!Array.isArray(v)) return { error: "must be a list" };
+  const seen = new Map();
+  for (const r of v) {
+    const match = String(r?.match ?? "").trim().slice(0, 1000);
+    const raw = String(r?.url ?? "").trim();
+    const page = copyPage(r?.page);
+    if (page === null) return { error: "a row's page must be a website address like /venue" };
+    if (!match || !raw || raw === match) continue;
+    const url = cleanHref(raw);
+    if (!url) return { error: "each link needs a full https:// address, a mailto: or tel: link, or a page of the site such as /contact" };
+    seen.set(`${page}\n${match}`, { match, ...(page ? { page } : {}), url });
+  }
+  if (seen.size > COPY_LINK_MAX) return { error: `at most ${COPY_LINK_MAX} links` };
+  return { rows: [...seen.values()].map((r, i) => ({ _key: keyFor2(r.match, i), ...r })) };
+}
+
+/** An event's "Who's invited" → groups › categories › organisations (name; logo = an https address or a site file;
+    named = show the name under the logo). Empty names are dropped; empty categories and groups too. Pure. */
+export function cleanInvited(v) {
+  if (!Array.isArray(v)) return { error: "must be a list" };
+  if (v.length > 12) return { error: "at most 12 groups" };
+  let orgCount = 0;
+  const groups = [];
+  for (const [gi, g] of v.entries()) {
+    const title = squash(g?.title).slice(0, 80);
+    const cats = [];
+    for (const [ci, c] of (Array.isArray(g?.cats) ? g.cats : []).entries()) {
+      const ct = squash(c?.title).slice(0, 80);
+      const orgs = [];
+      for (const [oi, o] of (Array.isArray(c?.orgs) ? c.orgs : []).entries()) {
+        const name = squash(o?.name).slice(0, 120);
+        if (!name) continue;
+        const rawLogo = String(o?.logo ?? "").trim();
+        const logo = rawLogo ? cleanHref(rawLogo) : "";
+        if (rawLogo && (!logo || /^(mailto|tel):/i.test(logo))) return { error: `the logo for "${name}" needs a full https:// address` };
+        orgs.push({ _key: keyFor2(name, oi), name, ...(logo ? { logo } : {}), ...(logo && o?.named === true ? { named: true } : {}) });
+      }
+      if (!ct && !orgs.length) continue;
+      if (!ct) return { error: `a category in "${title || "a group"}" needs a title` };
+      orgCount += orgs.length;
+      cats.push({ _key: keyFor2(ct, ci), title: ct, orgs });
+    }
+    if (!title && !cats.length) continue;
+    if (!title) return { error: "every group needs a title" };
+    groups.push({ _key: keyFor2(title, gi), title, cats });
+  }
+  if (orgCount > 600) return { error: "at most 600 organisations" };
+  return { rows: groups };
+}
+
+/** The Newsroom's items → [{ _key, date, kind, source, title, url, read?, coverage?: [{ name, url }], reach? }]. Pure. */
+export function cleanPressItems(v) {
+  if (!Array.isArray(v)) return { error: "must be a list" };
+  if (v.length > 100) return { error: "at most 100 items" };
+  const rows = [];
+  for (const [i, x] of v.entries()) {
+    const title = squash(x?.title).slice(0, 300);
+    const rawUrl = String(x?.url ?? "").trim();
+    if (!title && !rawUrl) continue;
+    if (!title) return { error: "every item needs a title" };
+    const url = cleanHref(rawUrl);
+    if (!url || !/^https:/i.test(url)) return { error: `"${title.slice(0, 40)}" needs a full https:// link` };
+    const date = String(x?.date ?? "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: `"${title.slice(0, 40)}" needs a date` };
+    const row = { _key: keyFor2(title, i), date, kind: squash(x?.kind).slice(0, 60) || "Press release", source: squash(x?.source).slice(0, 160), title, url };
+    const read = squash(x?.read).slice(0, 60);
+    if (read) row.read = read;
+    const coverage = [];
+    for (const [ci, c] of (Array.isArray(x?.coverage) ? x.coverage : []).slice(0, 12).entries()) {
+      const name = squash(c?.name).slice(0, 120);
+      const cu = cleanHref(c?.url);
+      if (!name && !String(c?.url || "").trim()) continue;
+      if (!name || !cu || !/^https:/i.test(cu)) return { error: `each place that ran "${title.slice(0, 40)}" needs a name and an https:// link` };
+      coverage.push({ _key: keyFor2(name, ci), name, url: cu });
+    }
+    if (coverage.length) row.coverage = coverage;
+    const reach = squash(x?.reach).slice(0, 80);
+    if (reach) row.reach = reach;
+    rows.push(row);
+  }
+  return { rows };
 }
 
 /** [{label, value}] for "What we know so far": both required, at most 8. Pure. */
@@ -536,8 +642,12 @@ export function toSanityPatch(type, body, { creating, draft = false }) {
         break;
       }
       case "copyTexts":
-      case "copyMedia": {
-        const out = rule.kind === "copyTexts" ? cleanCopyTexts(v) : cleanCopyMedia(v);
+      case "copyMedia":
+      case "copyLinks":
+      case "invitedGroups":
+      case "pressItems": {
+        const clean = { copyTexts: cleanCopyTexts, copyMedia: cleanCopyMedia, copyLinks: cleanCopyLinks, invitedGroups: cleanInvited, pressItems: cleanPressItems }[rule.kind];
+        const out = clean(v);
         if (out.error) return { set, unset, error: `${key}: ${out.error}` };
         if (!out.rows.length) { unset.push(key); break; }
         set[key] = out.rows; break;

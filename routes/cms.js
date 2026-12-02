@@ -427,7 +427,7 @@ router.get("/:type", async (req, res) => {
 });
 
 // Types with one document whose id is the type's name, and the types that are never created straight to live.
-const ONE_DOC = { homePage: "The home page", siteCopy: "The website text & media list" };
+const ONE_DOC = { homePage: "The home page", siteCopy: "The website text & media list", newsroom: "The Newsroom list" };
 const ALWAYS_DRAFT = ["event", ...Object.keys(ONE_DOC)];
 
 /* Create. ?draft=1 (the panel), and always for events and the home page: saved as unsent work,
