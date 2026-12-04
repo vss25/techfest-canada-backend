@@ -276,7 +276,8 @@ router.patch("/:id", async (req, res) => {
     .filter(Boolean).join(", ") || "no change";
   if (statusChanged) forgetWinners();
   await audit(req, "nomination_edit", n._id, `${n.nomineeName}: ${what}`);
-  res.json({ nomination: nominationDetail(n) });
+  // With the jury counts, like GET /:id: the drawer's "jurors keep their scores" warning depends on them.
+  res.json({ nomination: await detailOf(n) });
 });
 
 router.delete("/:id", requireManagement, async (req, res) => {
@@ -284,6 +285,8 @@ router.delete("/:id", requireManagement, async (req, res) => {
   const n = await Nomination.findByIdAndDelete(req.params.id).lean();
   if (!n) return res.status(404).json({ error: "Nomination not found" });
   if (n.status === "winner") forgetWinners();
+  // Its jury allocations go with it (they pointed at nothing and still showed in jurors' counts).
+  await JuryAssignment.deleteMany({ nomination: n._id }).catch(() => {});
   await audit(req, "nomination_delete", n._id, `${n.nomineeName} (${n.nominatorEmail || "no email"})`);
   res.json({ deleted: true });
 });
