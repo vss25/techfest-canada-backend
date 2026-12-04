@@ -10,7 +10,7 @@ import {
 } from "../models/Social.js";
 import { Discussion, DiscussionReply, CommunityGroup, GroupMessage } from "../models/Community.js";
 import { AppEvent, AppContent, AdminAudit, Report } from "../models/Admin.js";
-import { CONTENT_KEYS, CONTENT_LABELS, cleanContent, contentError, summarize } from "../services/adminHelpers.js";
+import { CONTENT_KEYS, CONTENT_LABELS, cleanContent, contentError, summarize, commentCountDelta } from "../services/adminHelpers.js";
 import { SWAG_LABELS } from "../services/swagRules.js";
 import { contentAccess, contentEditRefusal } from "../services/staffPowers.js";
 import { forgetSwitches } from "../services/liveSwitches.js";
@@ -336,7 +336,11 @@ router.patch("/users/:id", async (req, res) => {
     const hide = staffDirectoryHide(req.body.directoryHidden);
     if (u.directoryHiddenByStaff !== hide) { u.directoryHiddenByStaff = hide; if (!changed.includes("directoryHidden")) changed.push("directoryHidden"); }
   }
-  await u.save();
+  try { await u.save(); } catch (e) {
+    // The email is unique: say so in words (it was a bare server error in the profile editor).
+    if (e?.code === 11000 && changed.includes("email")) return res.status(409).json({ error: "Another account already uses that email address.", code: "email_taken" });
+    throw e;
+  }
   if (changed.length) await audit(req, "edit_user", "user", u._id, [changed.join(", "), typed.note, vipped.note].filter(Boolean).join(" | "));
   res.json({ ok: true, changed });
 });
@@ -429,6 +433,13 @@ const AUTHOR = { post: "authorId", comment: "authorId", message: "fromUserId", d
 
 /* `authorHidden`: written by someone hidden from the app, so nobody else in the app sees it (services/appHide.js).
    `?hidden=1`: only those. */
+/* A comment held, hidden, approved or deleted here: its post's count of approved comments follows (it didn't, so the
+   apps kept showing "3 comments" over two). Never below zero. */
+async function moveCommentCount(postId, delta) {
+  if (!postId || !delta) return;
+  await SocialPost.updateOne({ _id: postId, ...(delta < 0 ? { commentCount: { $gt: 0 } } : {}) }, { $inc: { commentCount: delta } });
+}
+
 router.get("/content/:type", async (req, res) => {
   const m = MODELS[req.params.type]; if (!m || req.params.type === "message") return res.status(404).json({ error: "Unknown type" });
   const filter = req.query.status ? { status: String(req.query.status) } : {};
@@ -445,6 +456,13 @@ router.patch("/content/:type/:id", async (req, res) => {
   const status = String(req.body?.status || "");
   const allowed = ["approved", "held", "hidden", "pending"];
   if (!allowed.includes(status)) return res.status(400).json({ error: "Bad status" });
+  if (req.params.type === "comment") {
+    // The comment as it was, in the same write, so the post's count moves only when its approval really changed.
+    const was = await SocialComment.findOneAndUpdate({ _id: req.params.id }, { $set: { status } }, { runValidators: false, projection: { status: 1, postId: 1 } }).lean();
+    if (was) await moveCommentCount(was.postId, commentCountDelta(was.status, status));
+    await audit(req, "set_status", req.params.type, req.params.id, status);
+    return res.json({ ok: !!was });
+  }
   const r = await m[0].updateOne({ _id: req.params.id }, { $set: { status } }, { runValidators: false });
   await audit(req, "set_status", req.params.type, req.params.id, status);
   res.json({ ok: r.matchedCount === 1 });
@@ -461,7 +479,10 @@ router.patch("/content/:type/:id/text", async (req, res) => {
 
 router.delete("/content/:type/:id", async (req, res) => {
   const m = MODELS[req.params.type]; if (!m || !isId(req.params.id)) return res.status(404).json({ error: "Not found" });
-  await m[0].deleteOne({ _id: req.params.id });
+  if (req.params.type === "comment") {
+    const was = await SocialComment.findOneAndDelete({ _id: req.params.id }, { projection: { status: 1, postId: 1 } }).lean();
+    if (was) await moveCommentCount(was.postId, commentCountDelta(was.status, null));
+  } else await m[0].deleteOne({ _id: req.params.id });
   if (req.params.type === "post") await SocialComment.deleteMany({ postId: req.params.id });
   await audit(req, "delete_content", req.params.type, req.params.id);
   res.json({ ok: true });

@@ -9,6 +9,12 @@ import { REVIEW_DEFAULTS, REVIEW_LABELS, cleanReviewContent, reviewContentError 
 
 const NAME_RX = /^[a-z][a-z0-9_]{1,40}$/;
 
+/** What a moderation change does to its post's commentCount, which counts approved comments only: +1 when a comment
+    becomes approved, -1 when an approved one is held, hidden or deleted (`now` null), else 0. */
+export function commentCountDelta(was, now) {
+  return (now === "approved" ? 1 : 0) - (was === "approved" ? 1 : 0);
+}
+
 /** Clean one event from the app; returns null when unusable. */
 export function cleanEvent(e, now = Date.now()) {
   if (!e || typeof e !== "object") return null;

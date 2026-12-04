@@ -904,12 +904,14 @@ export function peopleCounts(people) {
  * extra is Yes, by staff's switch or automatically. → { byExtra: { cxo, lunch, gala, awards }, byOption:
  * { cxo_d1, cxo_d2, lunch_d1, lunch_d2, gala, awards }, passes } (`passes`: every pass counted).
  */
-export function eligibleCounts(people = []) {
+export function eligibleCounts(people = [], { eventKey = "" } = {}) {
   const byExtra = Object.fromEntries(EXTRA_KEYS.map((x) => [x, 0]));
   let passes = 0;
   for (const p of people) {
     for (const t of p.passList || []) {
       if (t.hidden || isBooth(t.ticketId)) continue;
+      // With an event chosen, only its passes: the RSVP headcounts beside it are that event's too.
+      if (eventKey && (t.eventKey || LEGACY_EVENT_KEY) !== eventKey) continue;
       passes += 1;
       for (const x of EXTRA_KEYS) if (t.extras?.[x]) byExtra[x] += 1;
     }

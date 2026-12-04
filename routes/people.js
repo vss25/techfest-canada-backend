@@ -637,7 +637,7 @@ router.post("/link-passes", requireManagement, wrap(async (req, res) => {
 
 router.get("/eligible", wrap(async (req, res) => {
   const d = await directory({ fresh: req.query.refresh === "1" });
-  res.json({ ...eligibleCounts(d.people), extras: extrasMeta(), builtAt: d.builtAt });
+  res.json({ ...eligibleCounts(d.people, { eventKey: String(req.query.eventKey || "") }), extras: extrasMeta(), builtAt: d.builtAt });
 }));
 
 /* ---------- Hide from app (shadow mode, services/appHide.js) ----------
