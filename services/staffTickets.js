@@ -1,4 +1,5 @@
 import { orgFromEmail } from "./attendeeDetails.js";
+import { torontoDayStart } from "./saleWindow.js";
 import { codeOf, codeView } from "./promoCodes.js";
 /* Staff view of every ticket (account tickets + guest purchases), duplicate
    detection and real sales numbers. Pure functions, unit-tested.
@@ -53,13 +54,14 @@ export function collectTickets(users = [], guests = [], { discounts = new Map() 
 
 export const personKey = (r) => r.email || `name:${fold(r.name)}`;
 
-/** Visible tickets that repeat a person (same email): every one except their most recent.
+/** Visible tickets that repeat a person (same email) FOR THE SAME EVENT: every one except their most recent.
+    A ticket for another event (or a multi-event pass's ticket for each event it covers) is never a duplicate.
     A Speaker Pass is never a duplicate of a ticket the speaker bought (or the other way round). */
 export function duplicateKeys(rows) {
   const byPerson = new Map();
   for (const r of rows) {
     if (r.hidden || r.tier === "speaker") continue;
-    const k = personKey(r);
+    const k = `${r.eventKey || "ttfc-2026-main"}|${personKey(r)}`;
     if (!byPerson.has(k)) byPerson.set(k, []);
     byPerson.get(k).push(r);
   }
@@ -111,10 +113,12 @@ export function makeBuckets(range, now = new Date(), dates = []) {
     }
   } else {
     const days = range === "week" ? 7 : 30;
-    start.setHours(0, 0, 0, 0);
+    // Toronto days (the labels are Toronto's), whatever the server's own time zone is.
+    const [y, m, d] = now.toLocaleDateString("en-CA", { timeZone: "America/Toronto" }).split("-").map(Number);
+    const dayStart = (back) => new Date(torontoDayStart(Date.UTC(y, m - 1, d - back)));
     for (let i = days - 1; i >= 0; i--) {
-      const from = new Date(start.getTime() - i * DAY);
-      buckets.push({ from, to: new Date(from.getTime() + DAY), name: from.toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "America/Toronto" }) });
+      const from = dayStart(i);
+      buckets.push({ from, to: dayStart(i - 1), name: from.toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "America/Toronto" }) });
     }
   }
   return buckets;

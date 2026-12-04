@@ -12,6 +12,7 @@
 ========================================================= */
 
 import { noDashes } from "./linkedinProfilePosts.js";
+import { torontoDayStart } from "./saleWindow.js";
 
 export const CHANNELS = [
   { key: "linkedin", label: "LinkedIn", limit: 3000, size: [1200, 627] },
@@ -74,6 +75,22 @@ export function textFor(post, channel) {
   const v = post.versions?.[channel];
   if (v?.own && v.list?.length) return v.list[Math.min(v.chosen || 0, v.list.length - 1)]?.text || "";
   return post.text || "";
+}
+
+/**
+ * The calendar's days are Toronto days: "2026-07-01" → "2026-07-31" as { from, to } Dates, from 12:00 AM Toronto on
+ * the first day to the last moment of the last. null when either isn't a real day. (A fixed -05:00 was used until
+ * Dec 2026, an hour off all summer: a post at 11:30 PM on the month's last day fell out of its month.)
+ */
+export function torontoRange(from, to) {
+  const utc = (v) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ""));
+    const t = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN;
+    return m && new Date(t).getUTCDate() === +m[3] ? t : null;
+  };
+  const a = utc(from), b = utc(to);
+  if (a === null || b === null) return null;
+  return { from: new Date(torontoDayStart(a)), to: new Date(torontoDayStart(b + 24 * 60 * 60 * 1000) - 1) };
 }
 
 /** Status as the calendar shows it. */

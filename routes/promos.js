@@ -183,14 +183,17 @@ router.put("/admin/promos/:id", requireAdmin, async (req, res) => {
     const current = await Promo.findById(req.params.id).lean();
     if (!current) return res.status(404).json({ error: "Not found" });
     if (isManagement(req.user)) {
-      // A manager's change counts as approving what they leave in place.
-      if (current.approval?.needed && (update.active === true || "discount" in update || "maxUses" in update)) {
+      // A manager switching a waiting code on approves it. Editing its terms alone doesn't: that used to clear
+      // "Waits for a manager" while leaving the code off, so it looked approved and still didn't work.
+      if (current.approval?.needed && update.active === true) {
         update.approval = { ...(current.approval || {}), needed: false, by: who(req), at: new Date() };
       }
     } else {
       const next = { discount: update.discount ?? current.discount, maxUses: "maxUses" in update ? update.maxUses : current.maxUses };
       const reasons = managerReasons(next);
-      const termsChanged = "discount" in update || "maxUses" in update;
+      // Sending the same discount and limit back (the form always does) isn't a change of terms.
+      const same = (a, b) => (a ?? null) === (b ?? null) || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const termsChanged = ("discount" in update && !same(update.discount, current.discount)) || ("maxUses" in update && !same(update.maxUses, current.maxUses));
       if (reasons.length && (termsChanged || current.approval?.needed)) {
         if (update.active === true) return res.status(403).json({ error: `A manager approves this code first (it's ${reasons.join(" and ")}).`, code: "needs_manager" });
         if (termsChanged) Object.assign(update, { active: false, approval: { needed: true, reasons, requestedBy: who(req), requestedAt: new Date() } });

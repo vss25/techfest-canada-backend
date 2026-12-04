@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   toCents, money, cleanOffering, lineFrom, totals, overDiscount, pricingKey, deliverablesFor, unitsTaken,
-  overLimits, contractNumber, cleanParty, cleanSettings, offeredFor, signatoriesFor, frozenFrom,
+  overLimits, contractNumber, cleanParty, cleanSettings, offeredFor, signatoriesFor, frozenFrom, withoutSignatureImages,
 } from "../services/contracts.js";
 
 const booth = { _id: "b1", kind: "offering", name: "10×10 booth", category: "booth", unit: "each", price: 500000, track: "once", limit: 20 };
@@ -103,4 +103,11 @@ test("numbers, parties and settings", () => {
   assert.deepEqual(signatoriesFor(st, "").map((x) => x.name), ["A", "B"]);
   assert.deepEqual(frozenFrom({ ...st, company: {} }, "a1").signatories.map((x) => x.name), ["A"]);
   assert.equal(contractNumber(2027, 42, { prefix: "TF", digits: 5 }), "TF-27-00042");
+});
+
+test("staff answers never carry a director's signature image, only whether there is one", () => {
+  const out = withoutSignatureImages([{ id: "a1", name: "A", title: "Director", signature: "data:image/png;base64,AAAA" }, { id: "b2", name: "B", signature: "" }]);
+  assert.deepEqual(out, [{ id: "a1", name: "A", title: "Director", hasSignature: true }, { id: "b2", name: "B", hasSignature: false }]);
+  assert.doesNotMatch(JSON.stringify(out), /base64/);
+  assert.deepEqual(withoutSignatureImages(undefined), []);
 });

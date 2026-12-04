@@ -764,6 +764,20 @@ export function inEvent(p, eventKey) {
   return passes.some((t) => (t.eventKey || LEGACY_EVENT_KEY) === eventKey);
 }
 
+/** A person as one event's list shows them: their main pass is the one for THAT event (someone with a Vancouver
+    Connect Pass and a Toronto Apex Pass is "Connect" under Vancouver), so the pass, value, status and code columns,
+    filters and sorts go by it. The same record when that's already their main pass; nothing is rebuilt. */
+export function eventView(p, eventKey) {
+  const primary = primaryPass((p.passList || []).filter((t) => (t.eventKey || LEGACY_EVENT_KEY) === eventKey));
+  return primary === p.primary ? p : { ...p, primary };
+}
+
+/** The pass an RSVP goes by. RSVPs are the 2026 main event's, so it's their 2026 pass when they hold one,
+    never another event's bigger or newer pass (its type and extras belong to that event). */
+export function rsvpPass(p) {
+  return eventView(p, LEGACY_EVENT_KEY).primary || p.primary || null;
+}
+
 export function filterPeople(people, query = {}) {
   const q = fold(String(query.q || "").trim()).slice(0, 100);
   const type = String(query.type || "").toLowerCase();
@@ -778,8 +792,8 @@ export function filterPeople(people, query = {}) {
   const words = q ? q.split(/\s+/).filter(Boolean) : [];
   // ?event=<eventKey> (Nov 20 2026): only that event's people, so Vancouver doesn't list Toronto 2026's.
   const event = /^[a-z0-9-]{1,80}$/.test(String(query.event || "")) ? String(query.event) : "";
-  return people.filter((p) => {
-    if (event && !inEvent(p, event)) return false;
+  const pool = event ? people.filter((p) => inEvent(p, event)).map((p) => eventView(p, event)) : people;
+  return pool.filter((p) => {
     if (words.length && !words.every((w) => p.search.includes(w))) return false;
     if (type === "none" ? p.types.length : PERSON_TYPES.includes(type) && !p.types.includes(type)) return false;
     if (TIERS.includes(pass) && p.primary?.tier !== pass) return false;
@@ -890,12 +904,14 @@ export function peopleCounts(people) {
  * extra is Yes, by staff's switch or automatically. → { byExtra: { cxo, lunch, gala, awards }, byOption:
  * { cxo_d1, cxo_d2, lunch_d1, lunch_d2, gala, awards }, passes } (`passes`: every pass counted).
  */
-export function eligibleCounts(people = []) {
+export function eligibleCounts(people = [], { eventKey = "" } = {}) {
   const byExtra = Object.fromEntries(EXTRA_KEYS.map((x) => [x, 0]));
   let passes = 0;
   for (const p of people) {
     for (const t of p.passList || []) {
       if (t.hidden || isBooth(t.ticketId)) continue;
+      // With an event chosen, only its passes: the RSVP headcounts beside it are that event's too.
+      if (eventKey && (t.eventKey || LEGACY_EVENT_KEY) !== eventKey) continue;
       passes += 1;
       for (const x of EXTRA_KEYS) if (t.extras?.[x]) byExtra[x] += 1;
     }
@@ -1033,10 +1049,11 @@ export function editInfo(p, { management = false, staffId = "" } = {}) {
     flag gives the CxO Breakfasts, Media all four) and any extra already on their RSVPs (never taken away).
     → { cxo: true | false | undefined, extras: { cxo, lunch, gala, awards } | undefined, extra: [keys], speaker } */
 export function rsvpRulesFor(p) {
-  const own = p.primary ? null : personExtras(p.types, { vip: p.vip });
-  const cxo = p.primary ? !!p.primary.cxo : own.cxo ? true : undefined;
+  const main = rsvpPass(p);
+  const own = main ? null : personExtras(p.types, { vip: p.vip });
+  const cxo = main ? !!main.cxo : own.cxo ? true : undefined;
   const ownOn = own ? Object.fromEntries(EXTRA_KEYS.filter((x) => own[x]).map((x) => [x, true])) : {};
-  const extras = p.primary ? { ...p.primary.extras } : Object.keys(ownOn).length ? ownOn : undefined;
+  const extras = main ? { ...main.extras } : Object.keys(ownOn).length ? ownOn : undefined;
   return { cxo, extras, extra: extraOptionsFor([...p.rsvps, ...p.dupRsvps]), speaker: p.types.includes("speaker") };
 }
 

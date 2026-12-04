@@ -10,7 +10,7 @@ import {
 } from "../models/Social.js";
 import { Discussion, DiscussionReply, CommunityGroup, GroupMessage } from "../models/Community.js";
 import { AppEvent, AppContent, AdminAudit, Report } from "../models/Admin.js";
-import { CONTENT_KEYS, CONTENT_LABELS, cleanContent, contentError, summarize } from "../services/adminHelpers.js";
+import { CONTENT_KEYS, CONTENT_LABELS, cleanContent, contentError, summarize, commentCountDelta } from "../services/adminHelpers.js";
 import { SWAG_LABELS } from "../services/swagRules.js";
 import { contentAccess, contentEditRefusal } from "../services/staffPowers.js";
 import { forgetSwitches } from "../services/liveSwitches.js";
@@ -336,15 +336,18 @@ router.patch("/users/:id", async (req, res) => {
     const hide = staffDirectoryHide(req.body.directoryHidden);
     if (u.directoryHiddenByStaff !== hide) { u.directoryHiddenByStaff = hide; if (!changed.includes("directoryHidden")) changed.push("directoryHidden"); }
   }
-  await u.save();
+  try { await u.save(); } catch (e) {
+    // The email is unique: say so in words (it was a bare server error in the profile editor).
+    if (e?.code === 11000 && changed.includes("email")) return res.status(409).json({ error: "Another account already uses that email address.", code: "email_taken" });
+    throw e;
+  }
   if (changed.length) await audit(req, "edit_user", "user", u._id, [changed.join(", "), typed.note, vipped.note].filter(Boolean).join(" | "));
   res.json({ ok: true, changed });
 });
 
-router.delete("/users/:id", async (req, res) => {
+// Deleting an account can't be undone: management only (like Delete person in People).
+router.delete("/users/:id", requireManagement, async (req, res) => {
   if (!isId(req.params.id) || String(req.params.id) === String(req.user._id)) return res.status(400).json({ error: "Can't delete this account" });
-  const target = await User.findById(req.params.id).select("role").lean();
-  if (target?.role === "admin" && !isManagement(req.user)) return res.status(403).json({ error: "Only management can delete staff accounts" });
   const ok = await deleteAccount(req.params.id);
   if (ok) await audit(req, "delete_user", "user", req.params.id);
   res.json({ deleted: ok });
@@ -430,6 +433,13 @@ const AUTHOR = { post: "authorId", comment: "authorId", message: "fromUserId", d
 
 /* `authorHidden`: written by someone hidden from the app, so nobody else in the app sees it (services/appHide.js).
    `?hidden=1`: only those. */
+/* A comment held, hidden, approved or deleted here: its post's count of approved comments follows (it didn't, so the
+   apps kept showing "3 comments" over two). Never below zero. */
+async function moveCommentCount(postId, delta) {
+  if (!postId || !delta) return;
+  await SocialPost.updateOne({ _id: postId, ...(delta < 0 ? { commentCount: { $gt: 0 } } : {}) }, { $inc: { commentCount: delta } });
+}
+
 router.get("/content/:type", async (req, res) => {
   const m = MODELS[req.params.type]; if (!m || req.params.type === "message") return res.status(404).json({ error: "Unknown type" });
   const filter = req.query.status ? { status: String(req.query.status) } : {};
@@ -446,6 +456,13 @@ router.patch("/content/:type/:id", async (req, res) => {
   const status = String(req.body?.status || "");
   const allowed = ["approved", "held", "hidden", "pending"];
   if (!allowed.includes(status)) return res.status(400).json({ error: "Bad status" });
+  if (req.params.type === "comment") {
+    // The comment as it was, in the same write, so the post's count moves only when its approval really changed.
+    const was = await SocialComment.findOneAndUpdate({ _id: req.params.id }, { $set: { status } }, { runValidators: false, projection: { status: 1, postId: 1 } }).lean();
+    if (was) await moveCommentCount(was.postId, commentCountDelta(was.status, status));
+    await audit(req, "set_status", req.params.type, req.params.id, status);
+    return res.json({ ok: !!was });
+  }
   const r = await m[0].updateOne({ _id: req.params.id }, { $set: { status } }, { runValidators: false });
   await audit(req, "set_status", req.params.type, req.params.id, status);
   res.json({ ok: r.matchedCount === 1 });
@@ -462,7 +479,10 @@ router.patch("/content/:type/:id/text", async (req, res) => {
 
 router.delete("/content/:type/:id", async (req, res) => {
   const m = MODELS[req.params.type]; if (!m || !isId(req.params.id)) return res.status(404).json({ error: "Not found" });
-  await m[0].deleteOne({ _id: req.params.id });
+  if (req.params.type === "comment") {
+    const was = await SocialComment.findOneAndDelete({ _id: req.params.id }, { projection: { status: 1, postId: 1 } }).lean();
+    if (was) await moveCommentCount(was.postId, commentCountDelta(was.status, null));
+  } else await m[0].deleteOne({ _id: req.params.id });
   if (req.params.type === "post") await SocialComment.deleteMany({ postId: req.params.id });
   await audit(req, "delete_content", req.params.type, req.params.id);
   res.json({ ok: true });
@@ -752,13 +772,14 @@ router.post("/staff", requireManagement, async (req, res) => {
   if (name) user.name = name;
   if (volunteer) user.staffRole = undefined;
   // New staff default to "staff" (no sales/money) unless management is chosen.
-  else if (req.body?.staffRole === "management" || req.body?.staffRole === "staff") user.staffRole = req.body.staffRole;
-  else if (created || !wasStaff) user.staffRole = "staff";   // unset would mean management
+  // Someone who is already staff keeps their level here (adding them again is how a password is reset):
+  // management ↔ staff is PATCH /staff/:id, which never lets you demote yourself.
+  else if (created || !wasStaff) user.staffRole = req.body?.staffRole === "management" ? "management" : "staff"; // unset would mean management
   if (password) user.password = await bcrypt.hash(password, 10);
   await user.save();
   const action = volunteer ? (created ? "volunteer_add" : "volunteer_set") : (created ? "staff_add" : "staff_promote");
   await audit(req, action, "user", user._id, email);
-  res.status(created ? 201 : 200).json({ id: String(user._id), email, name: user.name, role, created });
+  res.status(created ? 201 : 200).json({ id: String(user._id), email, name: user.name, role, created, staffRole: volunteer ? "" : (user.staffRole || "management") });
 });
 
 router.delete("/staff/:id", requireManagement, async (req, res) => {
@@ -835,7 +856,9 @@ router.get("/tickets", async (req, res) => {
 // Spreadsheet of every visible ticket with what the buyer told us at checkout.
 // Management only: it holds phone numbers and other personal details.
 router.get("/tickets/export", requireManagement, async (req, res) => {
-  const rows = (await allTicketRows()).filter((r) => !r.hidden);
+  // ?eventKey= : the panel's chosen event only, like the list above (none = every event, as before).
+  const ek = String(req.query.eventKey || "").trim();
+  const rows = (await allTicketRows()).filter((r) => !r.hidden && (!ek || r.eventKey === ek));
   const cell = (v) => {
     const s = Array.isArray(v) ? v.join("; ") : typeof v === "boolean" ? (v ? "Yes" : "No") : String(v ?? "");
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -1208,7 +1231,10 @@ router.post("/tickets/profile-request", requireManagement, async (req, res) => {
   if (!profileLinksReady()) {
     return res.status(503).json({ error: "Profile links can't be signed: set WALLET_LINK_SECRET (or JWT_SECRET) on the server." });
   }
-  const { eligible, skipped } = planProfileRequests(await allTicketRows(), { keys, force });
+  // eventKey (the panel's chosen event): only that event's tickets are asked, like the list. Sends by key don't pass it.
+  const ek = typeof req.body?.eventKey === "string" ? req.body.eventKey.trim() : "";
+  const all = await allTicketRows();
+  const { eligible, skipped } = planProfileRequests(ek ? all.filter((r) => r.eventKey === ek) : all, { keys, force });
 
   if (req.body?.preview) {
     const sampleRow = eligible.find((r) => r.key === req.body?.sampleKey) || eligible[0];
@@ -1500,6 +1526,12 @@ async function linkManualPasses(site) {
 // after linking manual passes to their speaker (linkManualPasses). Safe to run again.
 // → { total, created, existing, excluded, createdNames, excludedNames, linkedNames, mergedNames, duplicateNames }
 router.post("/speaker-passes/sync", requireManagement, async (req, res) => {
+  // Speaker Passes are always the 2026 main event's: with another event chosen in the panel this would add
+  // 2026 passes while that event's list stayed empty, so it is refused in plain words.
+  const ek = typeof req.body?.eventKey === "string" ? req.body.eventKey.trim() : "";
+  if (ek && ek !== DEFAULT_EVENT_KEY) {
+    return res.status(409).json({ error: "Speaker Passes are only made for TTFC 2026. Choose TTFC 2026 in the top bar.", code: "other_event" });
+  }
   try {
     const site = await loadWebsite({ fresh: true });
     if (!site) throw new Error("speaker list unavailable");

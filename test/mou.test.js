@@ -57,6 +57,9 @@ test("a line takes the catalogue defaults, keeps its own wording and only TTFC l
   assert.equal(lineText(own, { partner: "Acme" }), "Four passes for Acme's board.");
   assert.equal(lineFrom({ itemId: "p", unlockAt: 5 }, { ...item, side: "partner" }).value.unlockAt, null);
   assert.ok(lineFrom({ qty: -1 }, item).error);
+  // A cleared "how many" stays cleared, whether the panel sends null or "".
+  assert.equal(lineFrom({ itemId: "i1", qty: null }, item).value.qty, null);
+  assert.equal(lineFrom({ itemId: "i1", qty: "" }, { ...item, qty: 7 }).value.qty, null);
   assert.ok(lineFrom({}, null).error);
 });
 
@@ -120,6 +123,10 @@ test("the document: sections in order, milestones apart, non-binding wording, si
   assert.equal(d.signers.length, 2);
   assert.equal(d.signers[1].signature, null);
   assert.equal(mouDocument({ ...sample(), status: "exported" }, issuer, { final: true }).signers[1].signature, "data:image/png;base64,AAAA");
+  // The export's date prints on the exported document only; a draft reopened after an export prints today's.
+  const was = { ...sample(), exportedAt: new Date("2026-01-05T12:00:00Z") };
+  assert.match(mouDocument({ ...was, status: "exported" }, issuer, { final: true }).dateLabel, /January 5, 2026|5 January 2026/);
+  assert.doesNotMatch(mouDocument({ ...was, status: "draft" }, issuer).dateLabel, /2026.*January 5|January 5, 2026|5 January 2026/);
   for (const s of d.sections) for (const p of s.paras) assert.doesNotMatch(p.text, /[—–]/);
 });
 

@@ -11,7 +11,7 @@ import { CONTENT_KEYS, cleanContent } from "../services/adminHelpers.js";
 import {
   ATTENDING_TRACKING, NUDGE_COOLDOWN_MS, NUDGE_SKIP_LABELS, attendingIndex, attendingStatusOf, attendingJob, nudgeRecipient, planAttendingNudges,
 } from "../services/attendingNudge.js";
-import { buildPeople, filterPeople, peopleCounts, personRow, sortPeople } from "../services/people.js";
+import { buildPeople, filterPeople, peopleCounts, personRow, sortPeople, rsvpPass, rsvpRulesFor } from "../services/people.js";
 
 const NOW = new Date("2026-10-20T15:00:00Z").getTime();
 const daysAgo = (n) => new Date(NOW - n * 864e5);
@@ -162,4 +162,39 @@ test("People: the I'm attending column, filter, sort and count; Ticket records o
   // Ticket records link to /admin/people/t-<ticket ID> (normalised, lower case).
   assert.equal(byId.get("t-pow300000001")?.name, "Cy Guest");
   assert.equal(byId.get("t-con300000001")?.name, "Ana Able");
+});
+
+test("People in an event view go by that event's pass; an RSVP goes by the 2026 pass", () => {
+  const users = [
+    // An Apex Pass for Toronto 2026 and a newer Connect Pass for Vancouver: Apex is the main pass overall.
+    { _id: "u1", name: "Ana Able", email: "ana@example.com", tickets: [
+      { ticketId: "ape300000001", type: "apex", purchaseDate: daysAgo(30) },
+      { ticketId: "con300000009", type: "connect", eventKey: "vancouver-2027-briefing", purchaseDate: daysAgo(5) },
+    ] },
+    { _id: "u2", name: "Ben Bee", email: "ben@example.com", tickets: [{ ticketId: "inf300000001", type: "influence", eventKey: "vancouver-2027-briefing", purchaseDate: daysAgo(20) }] },
+  ];
+  const { people } = buildPeople({ users });
+  const ana = people.find((p) => p.name === "Ana Able");
+  assert.equal(ana.primary.tier, "apex");
+  const van = filterPeople(people, { event: "vancouver-2027-briefing" });
+  assert.deepEqual(van.map((p) => [p.name, p.primary.tier]).sort(), [["Ana Able", "connect"], ["Ben Bee", "influence"]]);
+  assert.equal(personRow(van.find((p) => p.name === "Ana Able")).pass.ticketId, "con300000009");
+  // The pass filter and sort follow the event's pass, not the Apex Pass from Toronto.
+  assert.deepEqual(filterPeople(people, { event: "vancouver-2027-briefing", pass: "apex" }), []);
+  assert.deepEqual(filterPeople(people, { event: "vancouver-2027-briefing", pass: "connect" }).map((p) => p.name), ["Ana Able"]);
+  assert.deepEqual(sortPeople(van, "pass", "desc").map((p) => p.name), ["Ben Bee", "Ana Able"]);
+  // Her 2026 view is the same record (no copy), and every event's list is unchanged.
+  assert.equal(filterPeople(people, { event: "ttfc-2026-main" })[0], ana);
+  assert.equal(filterPeople(people, {}).find((p) => p.name === "Ana Able"), ana);
+
+  // RSVPs are the 2026 event's: the 2026 pass, even when another event's pass would be the main one.
+  const cy = buildPeople({ users: [{ _id: "u3", name: "Cy Dee", email: "cy@example.com", tickets: [
+    { ticketId: "con300000002", type: "connect", purchaseDate: daysAgo(30) },
+    { ticketId: "pow300000002", type: "power", eventKey: "vancouver-2027-briefing", purchaseDate: daysAgo(5) },
+  ] }] }).people[0];
+  assert.equal(cy.primary.tier, "power");
+  assert.equal(rsvpPass(cy).ticketId, "con300000002");
+  assert.deepEqual(rsvpRulesFor(cy).extras, { ...rsvpPass(cy).extras });
+  // Only another event's pass: as before, that pass.
+  assert.equal(rsvpPass(people.find((p) => p.name === "Ben Bee")).tier, "influence");
 });

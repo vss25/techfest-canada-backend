@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import express from "express";
 import jwt from "jsonwebtoken";
 import {
-  DEFAULT_STAGE, LATEST_MINUTE, fromMinutes, planShift, readShift, sameStage, shiftSummary, stageOf, toMinutes,
+  DEFAULT_STAGE, LATEST_MINUTE, fromMinutes, planShift, readShift, sameEvent, sameStage, shiftStored, shiftSummary, stageOf, toMinutes,
 } from "../services/agendaShift.js";
+import CmsChange from "../models/CmsChange.js";
 import { AdminAudit } from "../models/Admin.js";
 import User from "../models/User.js";
 import cmsRouter from "../routes/cms.js";
@@ -209,6 +210,40 @@ test("audit summary", () => {
   assert.equal(shiftSummary(planShift([S("solo", 2, "10:00", "10:30")], "solo", 5)), `"SOLO" +5 min, ${DEFAULT_STAGE}, 1 session`);
 });
 
+test("only the same event's sessions move", () => {
+  const ref = (id) => ({ _type: "reference", _ref: id });
+  const xs = [
+    S("late", 1, "09:00", "09:30", { events: [ref("event-van")] }),
+    S("van", 1, "09:30", "10:00", { events: ["event-van"] }),               // the route's query sends plain ids
+    S("tor", 1, "09:30", "10:00", { events: [ref("event-tor")] }),          // another event, same day and stage
+    S("both", 1, "10:00", "10:30", { events: [ref("event-tor"), ref("event-van")] }),
+    S("every", 1, "10:30", "11:00"),                                        // no events = on every event
+  ];
+  assert.deepEqual(ids(planShift(xs, "late", 10)), ["late", "van", "both", "every"]);
+  assert.deepEqual(ids(planShift(xs, "late", 10, "day", { event: "event-van" })), ["late", "van", "both", "every"]);
+  // a session on every event, shifted from one event's agenda: that event's sessions only
+  assert.deepEqual(ids(planShift(xs, "every", 5, "stage", { event: "event-tor" })), ["every"]);
+  xs.push(S("tor2", 1, "11:00", "11:30", { events: [ref("event-tor")] }), S("van2", 1, "11:00", "11:30", { events: [ref("event-van")] }));
+  assert.deepEqual(ids(planShift(xs, "every", 5, "stage", { event: "event-tor" })), ["every", "tor2"]);
+  // with no event named, a session on every event moves everything after it
+  assert.deepEqual(ids(planShift(xs, "every", 5)), ["every", "tor2", "van2"]);
+  assert.equal(sameEvent({}, { events: [] }, "event-x"), true);
+  assert.equal(sameEvent({ events: ["a"] }, { events: ["b"] }), false);
+});
+
+test("each stored version moves by its own times", () => {
+  assert.deepEqual(shiftStored({ time: "09:15", endTime: "09:45" }, 10, true), { endTime: "09:55" });
+  assert.deepEqual(shiftStored({ time: "10:00", endTime: "10:30" }, -10), { time: "09:50", endTime: "10:20" });
+  assert.deepEqual(shiftStored({ time: "10:00" }, 5), { time: "10:05" });
+  // versions that can't take it are left alone
+  assert.equal(shiftStored({ time: "", endTime: "" }, 5), null);
+  assert.equal(shiftStored(null, 5), null);
+  assert.equal(shiftStored({ time: "09:00", endTime: "09:10" }, -10, true), null);
+  assert.equal(shiftStored({ time: "09:00" }, 10, true), null);
+  assert.equal(shiftStored({ time: "23:30", endTime: "23:50" }, 10), null);
+  assert.equal(shiftStored({ time: "00:05", endTime: "00:30" }, -10), null);
+});
+
 /* ---------- route: POST /api/cms/session/shift (Sanity mocked) ---------- */
 process.env.JWT_SECRET = "test-secret";
 process.env.SANITY_WRITE_TOKEN = "test-token-not-real";
@@ -228,6 +263,10 @@ globalThis.fetch = async (input, init = {}) => {
   }
   return new Response("{}", { status: 404 });
 };
+let changeRows = [];                                         // CmsChange rows (unsent work, staging marks)
+let wipWrites = [];
+CmsChange.find = () => ({ lean: async () => changeRows });
+CmsChange.bulkWrite = async (ops) => { wipWrites.push(...ops); return {}; };
 const audits = [];
 AdminAudit.create = async (doc) => { audits.push(doc); return doc; };
 let currentUser = { _id: "u1", name: "Nicole", role: "admin", staffRole: "staff", email: "nicole@thetechfestival.com" };
@@ -246,7 +285,7 @@ const mutations = () => calls.filter((c) => c.path.includes("/data/mutate/"));
 
 beforeEach(() => {
   docs = DAY1.map((d) => ({ ...d }));
-  calls = []; audits.length = 0; mutateReply = null;
+  calls = []; audits.length = 0; mutateReply = null; changeRows = []; wipWrites = [];
   currentUser = { _id: "u1", name: "Nicole", role: "admin", staffRole: "staff", email: "nicole@thetechfestival.com" };
 });
 
@@ -274,13 +313,45 @@ test("route: staff (not just management) can shift; one transaction with revisio
   ]);
   const q = calls.find((c) => c.path.includes("/data/query/"));
   assert.match(q.query, /_type == "session"/);
-  assert.match(q.query, /drafts/);
+  assert.equal(wipWrites.length, 0);
   assert.equal(audits.length, 1);
   assert.equal(audits[0].action, "cms_agenda_shift");
   assert.equal(audits[0].targetType, "cms:session");
   assert.equal(audits[0].targetId, "keynote");
   assert.equal(audits[0].adminName, "Nicole");
   assert.equal(audits[0].detail, `"KEYNOTE" +10 min, ${DEFAULT_STAGE}, 4 sessions`);
+});
+
+test("route: the staged and unsent versions move too, and a never-published session can be shifted", async () => {
+  docs.push({ ...S("drafts.fireside", 1, "09:45", "10:15"), title: "FIRESIDE" });       // on staging
+  docs.push(S("drafts.break", 1, "10:15", "10:30"));                                    // an older draft, not sent from the admin: left alone
+  changeRows = [
+    { docId: "fireside", type: "session", stagedAt: new Date(), wip: null },
+    { docId: "panel", type: "session", wip: { _id: "panel", _type: "session", title: "PANEL", day: 1, time: "10:30", endTime: "11:15" } },
+    { docId: "fresh", type: "session", wip: { _id: "fresh", _type: "session", title: "FRESH", day: 1, time: "11:15", endTime: "11:45" } },   // never published
+  ];
+  let r = await shift({ id: "keynote", minutes: 10 });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.moved.map((x) => x._id), ["keynote", "fireside", "break", "panel", "fresh"]);
+  assert.deepEqual(mutations()[0].body.mutations.map((x) => [x.patch.id, x.patch.ifRevisionID, x.patch.set.time]), [
+    ["keynote", "r-keynote", undefined], ["fireside", "r-fireside", "09:55"], ["drafts.fireside", "r-drafts.fireside", "09:55"],
+    ["break", "r-break", "10:25"], ["panel", "r-panel", "10:40"],
+  ]);
+  assert.deepEqual(wipWrites.map((w) => [w.updateOne.filter.docId, w.updateOne.update.$set["wip.time"], w.updateOne.update.$set["wip.endTime"]]),
+    [["panel", "10:40", "11:25"], ["fresh", "11:25", "11:55"]]);
+  // the never-published one running late itself: only its unsent work is written, Sanity isn't touched
+  calls = []; wipWrites = [];
+  r = await shift({ id: "fresh", minutes: 5 });
+  assert.equal(r.status, 200);
+  assert.equal(mutations().length, 0);
+  assert.deepEqual(wipWrites.map((w) => w.updateOne.update.$set["wip.endTime"]), ["11:50"]);
+});
+
+test("route: the event on screen limits what moves", async () => {
+  docs.find((d) => d._id === "fireside").events = ["event-tor"];
+  docs.find((d) => d._id === "break").events = ["event-van"];
+  const r = await shift({ id: "keynote", minutes: 10, event: "event-van" });
+  assert.deepEqual(r.body.moved.map((x) => x._id), ["keynote", "break", "panel"]);
 });
 
 test("route: day scope and undo with only", async () => {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanPost, cleanSettings, costUsd, cropUrl, lengthFor, overLimit, postProblems, statusOf, textFor, writerPrompt, writerSchema, writerSystem, SETTING_DEFAULTS } from "../services/socialPosts.js";
+import { cleanPost, cleanSettings, costUsd, cropUrl, lengthFor, overLimit, postProblems, statusOf, textFor, torontoRange, writerPrompt, writerSchema, writerSystem, SETTING_DEFAULTS } from "../services/socialPosts.js";
 
 test("X counts a link as 23 characters", () => {
   assert.equal(lengthFor("x", "See thetechfestival.com/vancouver now"), 4 + 23 + 4);
@@ -95,4 +95,19 @@ test("a templated post keeps its own designed image per channel; others use the 
   assert.equal(imageFor({}, "x"), "");
   assert.match(cleanPost({ text: "Hi", images: { x: { url: "https://evil.example.com/a.png" } } }).error, /image library/);
   assert.equal(cleanPost({ text: "Hi", template: "made-up" }).value.template, "");
+});
+
+test("the calendar's range is whole Toronto days, summer and winter", () => {
+  const july = torontoRange("2026-07-01", "2026-07-31");
+  assert.equal(july.from.toISOString(), "2026-07-01T04:00:00.000Z");   // EDT
+  assert.equal(july.to.toISOString(), "2026-08-01T03:59:59.999Z");
+  const dec = torontoRange("2026-12-01", "2026-12-31");
+  assert.equal(dec.from.toISOString(), "2026-12-01T05:00:00.000Z");    // EST
+  assert.equal(dec.to.toISOString(), "2027-01-01T04:59:59.999Z");
+  // The month the clocks go back: it starts in EDT and ends in EST.
+  const nov = torontoRange("2026-11-01", "2026-11-30");
+  assert.equal(nov.from.toISOString(), "2026-11-01T04:00:00.000Z");
+  assert.equal(nov.to.toISOString(), "2026-12-01T04:59:59.999Z");
+  assert.equal(torontoRange("", "2026-11-30"), null);
+  assert.equal(torontoRange("2026-02-30", "2026-03-01"), null);
 });

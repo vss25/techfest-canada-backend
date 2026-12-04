@@ -33,7 +33,7 @@ test("isPanelEdit: successful staff-panel writes from a browser, not searches, p
 test("localParts: the local day and hour (Toronto, DST aware)", () => {
   assert.deepEqual(localParts(T("2026-11-24T03:30:00Z"), "America/Toronto"), { date: "2026-11-23", hour: 22 });
   assert.deepEqual(localParts(T("2026-07-01T04:00:00Z"), "America/Toronto"), { date: "2026-07-01", hour: 0 });
-  assert.deepEqual(localParts(T("2026-11-24T08:00:00Z"), "America/Vancouver"), { date: "2026-11-24", hour: 0 });
+  assert.deepEqual(localParts(T("2026-11-24T08:00:00Z"), "America/Los_Angeles"), { date: "2026-11-24", hour: 0 });
   assert.equal(validTz("America/Toronto"), true);
   assert.equal(validTz("Mars/Olympus"), false);
 });

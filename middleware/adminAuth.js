@@ -26,7 +26,11 @@ export async function requireAdmin(req, res, next) {
     if (!authHeader) return res.status(401).json({ error: "No token" });
 
     const token = authHeader.split(" ")[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    let decoded;
+    // Only a bad or expired token is "not signed in". Anything else below (the database being slow, say)
+    // is the server's problem: 503, so the panel keeps the sign-in and the work on screen.
+    try { decoded = jwt.verify(token, process.env.JWT_SECRET); }
+    catch { return res.status(401).json({ error: "Unauthorized" }); }
 
     const user = await User.findById(decoded.id);
     if (user?.role === "volunteer") return refuseVolunteer(res);
@@ -41,8 +45,8 @@ export async function requireAdmin(req, res, next) {
     req.staffPanel = true; // services/staffActivity.js trackPanelEdits: a write here is a staff-panel edit
     next();
   } catch (err) {
-    console.error("ADMIN AUTH ERROR:", err);
-    res.status(401).json({ error: "Unauthorized" });
+    console.error("ADMIN AUTH ERROR:", err?.name || "error");
+    res.status(503).json({ error: "We couldn't check your sign-in just now. Please try again.", code: "try_again" });
   }
 }
 

@@ -59,3 +59,12 @@ test("inventory recount: visible tickets per tier plus paid booths", () => {
   const rows = collectTickets(users, guests);   // t1 influence, t2 apex, t3 connect (hidden), g1+g2 connect
   assert.deepEqual(recountSold(rows, { "booth-single": 2 }), { apex: 1, connect: 2, influence: 1, "booth-single": 2 });
 });
+
+test("a ticket for another event is never a duplicate", () => {
+  const rows = collectTickets([{ _id: "u9", name: "Mei Tan", email: "m@x.com", tickets: [
+    { ticketId: "v1", type: "connect", purchaseDate: d("2027-01-05"), eventKey: "vancouver-2027-briefing" },
+    { ticketId: "m1", type: "connect", purchaseDate: d("2027-01-06"), eventKey: "ttfc-2027-main" },
+    { ticketId: "m2", type: "connect", purchaseDate: d("2027-01-07"), eventKey: "ttfc-2027-main" },
+  ] }], []);
+  assert.deepEqual(duplicateKeys(rows), ["u:u9:m1"]);
+});

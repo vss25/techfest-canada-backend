@@ -347,6 +347,9 @@ test("Admin → People: extras per pass (automatic, Yes, No), the row's badge da
   assert.deepEqual(el.byExtra, { cxo: 0, lunch: 1, gala: 2, awards: 2 }); // the hidden Apex pass isn't counted
   assert.deepEqual(el.byOption, { cxo_d1: 0, lunch_d1: 1, awards: 2, cxo_d2: 0, lunch_d2: 1, gala: 2 });
   assert.equal(el.passes, 3);
+  // Per event: these passes are the 2026 main event's, so another event has none eligible.
+  assert.deepEqual(eligibleCounts(people, { eventKey: "ttfc-2026-main" }).byExtra, el.byExtra);
+  assert.deepEqual(eligibleCounts(people, { eventKey: "vancouver-2027-briefing" }), { byExtra: { cxo: 0, lunch: 0, gala: 0, awards: 0 }, byOption: { cxo_d1: 0, lunch_d1: 0, awards: 0, cxo_d2: 0, lunch_d2: 0, gala: 0 }, passes: 0 });
   const head = PEOPLE_CSV_HEAD;
   const lines = peopleCsv(people).replace(/^﻿/, "").split("\n").slice(1);
   const cells = (n) => { const l = lines.find((x) => x.startsWith(n)).split(","); return ["CxO Breakfast", "Networking Luncheons", "Gala Dinner & Networking Reception", "Catalyst Awards Night", "Extras set by staff"].map((h) => l[head.indexOf(h)]); };

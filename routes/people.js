@@ -35,7 +35,7 @@ import {
 import { planStaffRsvp, splitName } from "../services/rsvpStaff.js";
 import {
   buildPeople, personRow, personDetail, filterPeople, sortPeople, peopleCounts, peopleCsv, agendaFor, editInfo, namesMatch,
-  rsvpRulesFor, planPeopleReminders, stripeMaps, eligibleCounts, REMINDER_SKIP_LABELS,
+  rsvpRulesFor, rsvpPass, planPeopleReminders, stripeMaps, eligibleCounts, REMINDER_SKIP_LABELS,
 } from "../services/people.js";
 import { companyKey, cleanCompanyName, cleanDomain, companyDTO, domainOfUrl, LOGO_SOURCES } from "../services/companies.js";
 import { findLogoCandidates, safeFetch } from "../services/logoFetch.js";
@@ -466,7 +466,7 @@ const REMINDER_GAP_MS = 600;
 const REMINDER_MAX = 500; // emails per run; run it again for the rest (anyone reminded is then skipped)
 const reminderRuns = makeLimiter({ max: 5, windowMs: 60 * 60 * 1000 });
 const sendReminder = makeReminderSender({ store: campaignSendStore(CampaignSend, { Subscription }), send: sendRsvpReminder });
-const FILTER_KEYS = ["q", "type", "pass", "value", "rsvp", "exhibitor", "rsvpEmail", "vip", "status", "attending"];
+const FILTER_KEYS = ["q", "type", "pass", "value", "rsvp", "exhibitor", "rsvpEmail", "vip", "status", "attending", "event", "media", "appHidden"];
 const pickFilters = (src = {}) => Object.fromEntries(FILTER_KEYS.filter((k) => typeof src?.[k] === "string" && src[k]).map((k) => [k, String(src[k]).slice(0, 120)]));
 
 async function reminderPlan(query, { fresh = false } = {}) {
@@ -637,7 +637,7 @@ router.post("/link-passes", requireManagement, wrap(async (req, res) => {
 
 router.get("/eligible", wrap(async (req, res) => {
   const d = await directory({ fresh: req.query.refresh === "1" });
-  res.json({ ...eligibleCounts(d.people), extras: extrasMeta(), builtAt: d.builtAt });
+  res.json({ ...eligibleCounts(d.people, { eventKey: String(req.query.eventKey || "") }), extras: extrasMeta(), builtAt: d.builtAt });
 }));
 
 /* ---------- Hide from app (shadow mode, services/appHide.js) ----------
@@ -1393,7 +1393,8 @@ router.put("/:id/rsvp", wrap(async (req, res) => {
     existing: current,
     person: {
       name: p.name, firstName: p.firstName, lastName: p.lastName, email: p.email,
-      pass: p.primary ? { ticketId: p.primary.ticketId, type: p.primary.type } : null,
+      // Their 2026 pass when they also hold another event's (services/people.js rsvpPass): the RSVP is the 2026 event's.
+      pass: rsvpPass(p) ? { ticketId: rsvpPass(p).ticketId, type: rsvpPass(p).type } : null,
       // CxO Breakfasts: their pass's switch (or the speaker type) and any breakfast already on their RSVP.
       ...rsvpRulesFor(p),
     },

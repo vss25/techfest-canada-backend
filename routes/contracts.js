@@ -5,7 +5,7 @@ import { AdminAudit } from "../models/Admin.js";
 import AdminSetting from "../models/AdminSetting.js";
 import { Offering, Contract, ContractFile } from "../models/Contract.js";
 import {
-  CATEGORIES, TRACK, STATUSES, TAX_RATES, SETTING_DEFAULTS, frozenFrom, withIds, cleanOffering, cleanParty, cleanSettings, lineFrom,
+  CATEGORIES, TRACK, STATUSES, TAX_RATES, SETTING_DEFAULTS, frozenFrom, withIds, withoutSignatureImages, cleanOffering, cleanParty, cleanSettings, lineFrom,
   offeredFor, totals, overDiscount, pricingKey, deliverablesFor, unitsTaken, overLimits, contractNumber,
 } from "../services/contracts.js";
 import { contractPdf } from "../services/contractPdf.js";
@@ -75,8 +75,12 @@ offeringsRouter.get("/", wrap(async (req, res) => {
     ...o, id: String(o._id),
     left: eventKey && o.limit ? Math.max(0, o.limit - (used.get(String(o._id)) || 0)) : null,
   }));
+  const settings = await loadSettings();
+  // Only the super admin edits the settings, so only they get the directors' signature images; every other
+  // staff account gets the names and titles (the PDF is built here on the server).
+  if (!isSuperAdmin(req.user)) settings.signatories = withoutSignatureImages(settings.signatories);
   res.json({ offerings, categories: CATEGORIES, track: TRACK, taxRates: TAX_RATES, canEdit: isSuperAdmin(req.user),
-             settings: { ...(await loadSettings()), nextNumber: (await lastNumber()) + 1 } });
+             settings: { ...settings, nextNumber: (await lastNumber()) + 1 } });
 }));
 
 offeringsRouter.post("/", superOnly, wrap(async (req, res) => {
@@ -152,6 +156,8 @@ async function view(c, req, settings = null) {
   const mine = String(c.createdById || "") === String(req.user._id);
   return {
     ...c, id: String(c._id), totals: t, overDiscount: over, approvedPrices, overLimits: limits,
+    // The frozen signatory's image is for the PDF only: the panel never needs it.
+    frozen: c.frozen ? { ...c.frozen, signatories: withoutSignatureImages(c.frozen.signatories) } : c.frozen,
     hasSignedCopy: !!c.signedCopy?.size,
     can: {
       edit: c.status === "draft",
@@ -239,7 +245,9 @@ contractsRouter.post("/", wrap(async (req, res) => {
   const eventKey = String(req.body?.eventKey || "").trim().slice(0, 80);
   if (!eventKey) return res.status(400).json({ error: "Choose the event in the top bar first." });
   const settings = await loadSettings();
-  const { value, error } = await fieldsFrom(req.body, { eventKey, settings });
+  // A new contract has no lines yet, so nothing to keep: prices and descriptions come from the catalogue only.
+  const fresh = { ...req.body, lines: (Array.isArray(req.body?.lines) ? req.body.lines : []).map((l) => ({ ...l, snapshot: null })) };
+  const { value, error } = await fieldsFrom(fresh, { eventKey, settings });
   if (error) return res.status(400).json({ error });
   const eventName = String(req.body?.eventName || "").slice(0, 160);
   const over = overDiscount(value.lines, settings.maxDiscountPct);

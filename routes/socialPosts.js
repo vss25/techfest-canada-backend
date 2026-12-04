@@ -8,7 +8,7 @@ import MarketingPost from "../models/MarketingPost.js";
 import { Contract } from "../models/Contract.js";
 import {
   CHANNELS, CHANNEL_KEYS, POST_TEMPLATES, SETTING_DEFAULTS, STATUS_LABELS, TEMPLATE_KEYS, cleanPost, cleanSettings, cleanWritten,
-  costUsd, imageFor, lengthFor, postProblems, statusOf, textFor, writerPrompt, writerSchema, writerSystem,
+  costUsd, imageFor, lengthFor, postProblems, statusOf, textFor, torontoRange, writerPrompt, writerSchema, writerSystem,
 } from "../services/socialPosts.js";
 
 /* =========================================================
@@ -233,9 +233,9 @@ router.post("/posts/:id/posted", wrap(async (req, res) => {
 /* ---------- calendar ----------
    GET /calendar?from=YYYY-MM-DD&to=YYYY-MM-DD → { posts, promised, unscheduled, kpis } */
 router.get("/calendar", wrap(async (req, res) => {
-  const from = new Date(`${String(req.query.from || "").slice(0, 10)}T00:00:00-05:00`);
-  const to = new Date(`${String(req.query.to || "").slice(0, 10)}T23:59:59-05:00`);
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return res.status(400).json({ error: "Give a date range." });
+  const range = torontoRange(String(req.query.from || "").slice(0, 10), String(req.query.to || "").slice(0, 10));
+  if (!range) return res.status(400).json({ error: "Give a date range." });
+  const { from, to } = range;
   const [inRange, unscheduledRows, contracts, linked] = await Promise.all([
     MarketingPost.find({ scheduledAt: { $gte: from, $lte: to } }).sort({ scheduledAt: 1 }).lean(),
     MarketingPost.find({ scheduledAt: null }).sort({ updatedAt: -1 }).limit(50).lean(),

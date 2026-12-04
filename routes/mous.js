@@ -243,9 +243,12 @@ mousRouter.post("/:id/export", wrap(async (req, res) => {
   const settings = await loadSettings();
   const v = await view(m, req, settings);
   if (!v.can.export) return res.status(409).json({ error: m.status === "draft" ? "Send it to review first." : "Fix what the review list says first.", code: "cant_export" });
+  // Exporting again while it's exported keeps the first date and exporter. One that went back to draft and
+  // is exported anew is a new document: today's date and whoever exports it now (it kept the first export's).
+  const again = m.status === "exported";
   const saved = await Mou.findByIdAndUpdate(m._id, {
-    status: "exported", frozen: m.frozen || issuerFor(m, settings), exportedAt: m.exportedAt || new Date(),
-    exportedBy: m.exportedBy || who(req), $inc: { exports: 1 }, updatedBy: who(req),
+    status: "exported", frozen: m.frozen || issuerFor(m, settings), exportedAt: (again && m.exportedAt) || new Date(),
+    exportedBy: (again && m.exportedBy) || who(req), $inc: { exports: 1 }, updatedBy: who(req),
   }, { new: true }).lean();
   if (m.status !== "exported") audit(req, "mou_export", "mou", m._id, `${m.number} · ${m.partner?.name || ""}: exported`);
   res.json({ mou: await view(saved, req, settings) });

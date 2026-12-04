@@ -307,6 +307,11 @@ export function cleanSettings(body = {}) {
 /** Signing authorities with an id each (ones saved before ids existed get a steady one from their place). */
 export const withIds = (list) => (list || []).map((s, i) => ({ ...s, id: s.id || "s" + (i + 1) }));
 
+/** Signing authorities for an answer to the panel: the signature image stays on the server (only the settings
+    editor and the PDF need it), `hasSignature` says whether there is one. */
+export const withoutSignatureImages = (list) =>
+  (list || []).map(({ signature, ...rest }) => ({ ...rest, hasSignature: !!signature }));
+
 /** Who signs a contract for TTFC: the authority chosen on it, or (older contracts with none chosen) the first two. */
 export function signatoriesFor(settings, signatoryId = "") {
   const all = withIds(settings.signatories);

@@ -112,10 +112,10 @@ test("the home page editor: the promoted event and the sections in order, on or 
   }, { creating: false, draft: true });
   assert.equal(error, null);
   assert.deepEqual(set.heroEvent, { _type: "reference", _ref: "event-vancouver-2027-briefing" });
-  assert.deepEqual(set.sections.map((x) => [x.key, x.on]), [["highlights", false], ["season", true], ["agenda", true], ["form", true]]);
+  assert.deepEqual(set.sections.map((x) => [x.key, x.on]), [["highlights", false], ["season", true], ["partners", true], ["next", true], ["speakers", true], ["agenda", true], ["form", true]]);
   assert.equal(set.sections[0]._key, "highlights");
   assert.deepEqual(unset, []);
-  assert.match(toSanityPatch("homePage", { sections: [{ key: "partners" }] }, { creating: false }).error, /unknown section/);
+  assert.match(toSanityPatch("homePage", { sections: [{ key: "sponsors" }] }, { creating: false }).error, /unknown section/);
   assert.match(toSanityPatch("homePage", { sections: "season" }, { creating: false }).error, /must be a list/);
   assert.match(toSanityPatch("homePage", { heroEvent: "drafts.event-x" }, { creating: false }).error, /unknown item/);
   assert.equal(toSanityPatch("homePage", { heroEvent: null }, { creating: false }).unset[0], "heroEvent");

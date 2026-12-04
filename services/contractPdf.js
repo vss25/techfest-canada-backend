@@ -50,7 +50,7 @@ export function contractPdf(c, { approvedPrices = true, issuer = null } = {}) {
     if (co.hstNumber) doc.text(`HST/GST no. ${co.hstNumber}`, L, hy, { width: CW - 190 });
     doc.font("Helvetica-Bold").fontSize(11).fillColor("#FFFFFF").text(docText.header, L, 26, { width: CW, align: "right" });
     doc.font("Helvetica").fontSize(9.5).fillColor("#C9C4E0").text(c.number || "Draft", L, 44, { width: CW, align: "right" });
-    doc.text(day(c.sentAt || c.updatedAt || Date.now()), L, 58, { width: CW, align: "right" });
+    doc.text(day(c.sentAt || c.signedAt || c.updatedAt || Date.now()), L, 58, { width: CW, align: "right" });
     if (docText.confidential) doc.font("Helvetica-Bold").fontSize(8.5).fillColor(GOLD).text(docText.confidentialLabel, L, 76, { width: CW, align: "right", characterSpacing: 1 });
 
     let y = 126;

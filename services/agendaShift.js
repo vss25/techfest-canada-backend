@@ -12,6 +12,12 @@
    Scope "stage" (default): same day, same stage. An empty stage is
    the default stage the apps show. Scope "day": every stage that day.
 
+   Only the same event's sessions move (Dec 2026: two events on the same
+   day and stage used to move together). With `event` (the event the
+   agenda page is showing) that's the sessions on that event; without it,
+   the sessions sharing an event with the one running late. A session
+   with no events is on every event, so it always counts.
+
    Undo is the same shift with -minutes and `only` = the ids the first
    shift moved. Without `only` a negative shift isn't always reversible:
    a session on another stage that starts inside the pulled-back gap
@@ -52,6 +58,39 @@ export function readShift({ minutes, scope } = {}) {
   return { minutes: n, scope: s };
 }
 
+/** The ids of the events a session is on ([] = every event). */
+export const eventIdsOf = (s) => (Array.isArray(s?.events) ? s.events : [])
+  .map((r) => (typeof r === "string" ? r : r?._ref)).filter(Boolean);
+
+/** Is session `s` on the agenda being shifted: event `event` when given, else any event session `a` is on. */
+export function sameEvent(a, s, event) {
+  const mine = eventIdsOf(s);
+  if (!mine.length) return true;
+  if (event) return mine.includes(event);
+  const anchors = eventIdsOf(a);
+  return !anchors.length || anchors.some((id) => mine.includes(id));
+}
+
+/**
+ * The shift for one stored version of a session (the live document, the one on staging, the
+ * unsent work), which may carry other times than the version the plan was made on: its own
+ * times move by `minutes`, so unsent time edits are neither lost nor sent live.
+ * → the fields to set, or null when this version has no usable times or can't take the shift.
+ */
+export function shiftStored(doc, minutes, isAnchor = false) {
+  const s0 = toMinutes(doc?.time);
+  const e0 = toMinutes(doc?.endTime);
+  if (s0 === null) return null;
+  if (isAnchor) {
+    if (e0 === null || e0 + minutes <= s0 || e0 + minutes > LATEST_MINUTE) return null;
+    return { endTime: fromMinutes(e0 + minutes) };
+  }
+  const s1 = s0 + minutes;
+  const e1 = e0 === null ? null : e0 + minutes;
+  if (s1 < 0 || s1 > LATEST_MINUTE || (e1 !== null && e1 > LATEST_MINUTE)) return null;
+  return e1 === null ? { time: fromMinutes(s1) } : { time: fromMinutes(s1), endTime: fromMinutes(e1) };
+}
+
 const quoted = (s) => `"${String(s?.title || "Untitled session").trim()}"`;
 
 /**
@@ -60,8 +99,9 @@ const quoted = (s) => `"${String(s?.title || "Untitled session").trim()}"`;
  * in time order. Each change: { _id, _rev, title, from: { time, endTime }, time, endTime, set }
  * where `set` is the Sanity patch (only the fields that change).
  * `only` (optional list of _ids) narrows the sessions after it to those ids; used by Undo.
+ * `event` (optional event id) is the event whose agenda is being shifted (see sameEvent).
  */
-export function planShift(sessions, id, minutes, scope = "stage", { only } = {}) {
+export function planShift(sessions, id, minutes, scope = "stage", { only, event } = {}) {
   const checked = readShift({ minutes, scope });
   if (checked.error) return { error: checked.error, status: 400 };
   const m = checked.minutes;
@@ -85,6 +125,7 @@ export function planShift(sessions, id, minutes, scope = "stage", { only } = {})
     .filter((s) => s._id !== a._id
       && Number(s.day) === Number(a.day)
       && (checked.scope === "day" || sameStage(s.stage, a.stage))
+      && sameEvent(a, s, event)
       && toMinutes(s.time) !== null && toMinutes(s.time) >= end
       && (!keep || keep.has(String(s._id))))
     .sort((x, y) => (toMinutes(x.time) - toMinutes(y.time)) || String(x.title || "").localeCompare(String(y.title || "")));

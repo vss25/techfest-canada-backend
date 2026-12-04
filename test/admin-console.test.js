@@ -35,3 +35,15 @@ test("summarize ranks screens, taps, interests and searches", () => {
   assert.equal(s.searches[0].key, "quantum");
   assert.equal(s.lastSeen.getTime(), 5);
 });
+
+test("commentCountDelta: a post's count follows its approved comments through moderation", async () => {
+  const { commentCountDelta } = await import("../services/adminHelpers.js");
+  assert.equal(commentCountDelta("approved", "hidden"), -1);
+  assert.equal(commentCountDelta("approved", "held"), -1);
+  assert.equal(commentCountDelta("approved", null), -1);       // deleted
+  assert.equal(commentCountDelta("held", "approved"), 1);
+  assert.equal(commentCountDelta("hidden", "approved"), 1);
+  assert.equal(commentCountDelta("approved", "approved"), 0);  // the same status again counts nothing
+  assert.equal(commentCountDelta("held", "hidden"), 0);
+  assert.equal(commentCountDelta("held", null), 0);            // never counted, so nothing to take off
+});
