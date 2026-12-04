@@ -466,7 +466,7 @@ const REMINDER_GAP_MS = 600;
 const REMINDER_MAX = 500; // emails per run; run it again for the rest (anyone reminded is then skipped)
 const reminderRuns = makeLimiter({ max: 5, windowMs: 60 * 60 * 1000 });
 const sendReminder = makeReminderSender({ store: campaignSendStore(CampaignSend, { Subscription }), send: sendRsvpReminder });
-const FILTER_KEYS = ["q", "type", "pass", "value", "rsvp", "exhibitor", "rsvpEmail", "vip", "status", "attending"];
+const FILTER_KEYS = ["q", "type", "pass", "value", "rsvp", "exhibitor", "rsvpEmail", "vip", "status", "attending", "event", "media", "appHidden"];
 const pickFilters = (src = {}) => Object.fromEntries(FILTER_KEYS.filter((k) => typeof src?.[k] === "string" && src[k]).map((k) => [k, String(src[k]).slice(0, 120)]));
 
 async function reminderPlan(query, { fresh = false } = {}) {

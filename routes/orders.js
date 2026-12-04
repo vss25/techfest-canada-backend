@@ -1,3 +1,4 @@
+import { saleState } from "../services/saleWindow.js";
 import express from "express";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
@@ -156,10 +157,12 @@ router.post("/multi-checkout", async (req, res) => {
     const now = new Date();
     for (const item of items) {
       const type = typeOf.get(item.ticketTypeId);
-      if (type.salesStart && now < type.salesStart) {
+      // Days picked in Admin › Tickets are whole Toronto days (services/saleWindow.js).
+      const sale = saleState(type, now);
+      if (sale === "early") {
         return res.status(409).json({ error: `${type.name} isn't on sale yet.` });
       }
-      if (type.salesEnd && now > type.salesEnd) {
+      if (sale === "late") {
         return res.status(409).json({ error: `${type.name} is no longer on sale.` });
       }
       if (type.capacity !== undefined && type.capacity !== null) {

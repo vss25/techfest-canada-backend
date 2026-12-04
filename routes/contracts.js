@@ -239,7 +239,9 @@ contractsRouter.post("/", wrap(async (req, res) => {
   const eventKey = String(req.body?.eventKey || "").trim().slice(0, 80);
   if (!eventKey) return res.status(400).json({ error: "Choose the event in the top bar first." });
   const settings = await loadSettings();
-  const { value, error } = await fieldsFrom(req.body, { eventKey, settings });
+  // A new contract has no lines yet, so nothing to keep: prices and descriptions come from the catalogue only.
+  const fresh = { ...req.body, lines: (Array.isArray(req.body?.lines) ? req.body.lines : []).map((l) => ({ ...l, snapshot: null })) };
+  const { value, error } = await fieldsFrom(fresh, { eventKey, settings });
   if (error) return res.status(400).json({ error });
   const eventName = String(req.body?.eventName || "").slice(0, 160);
   const over = overDiscount(value.lines, settings.maxDiscountPct);

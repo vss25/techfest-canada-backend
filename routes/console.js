@@ -341,10 +341,9 @@ router.patch("/users/:id", async (req, res) => {
   res.json({ ok: true, changed });
 });
 
-router.delete("/users/:id", async (req, res) => {
+// Deleting an account can't be undone: management only (like Delete person in People).
+router.delete("/users/:id", requireManagement, async (req, res) => {
   if (!isId(req.params.id) || String(req.params.id) === String(req.user._id)) return res.status(400).json({ error: "Can't delete this account" });
-  const target = await User.findById(req.params.id).select("role").lean();
-  if (target?.role === "admin" && !isManagement(req.user)) return res.status(403).json({ error: "Only management can delete staff accounts" });
   const ok = await deleteAccount(req.params.id);
   if (ok) await audit(req, "delete_user", "user", req.params.id);
   res.json({ deleted: ok });
@@ -752,8 +751,9 @@ router.post("/staff", requireManagement, async (req, res) => {
   if (name) user.name = name;
   if (volunteer) user.staffRole = undefined;
   // New staff default to "staff" (no sales/money) unless management is chosen.
-  else if (req.body?.staffRole === "management" || req.body?.staffRole === "staff") user.staffRole = req.body.staffRole;
-  else if (created || !wasStaff) user.staffRole = "staff";   // unset would mean management
+  // Someone who is already staff keeps their level here (adding them again is how a password is reset):
+  // management ↔ staff is PATCH /staff/:id, which never lets you demote yourself.
+  else if (created || !wasStaff) user.staffRole = req.body?.staffRole === "management" ? "management" : "staff"; // unset would mean management
   if (password) user.password = await bcrypt.hash(password, 10);
   await user.save();
   const action = volunteer ? (created ? "volunteer_add" : "volunteer_set") : (created ? "staff_add" : "staff_promote");
