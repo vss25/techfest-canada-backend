@@ -35,7 +35,7 @@ import {
 import { planStaffRsvp, splitName } from "../services/rsvpStaff.js";
 import {
   buildPeople, personRow, personDetail, filterPeople, sortPeople, peopleCounts, peopleCsv, agendaFor, editInfo, namesMatch,
-  rsvpRulesFor, planPeopleReminders, stripeMaps, eligibleCounts, REMINDER_SKIP_LABELS,
+  rsvpRulesFor, rsvpPass, planPeopleReminders, stripeMaps, eligibleCounts, REMINDER_SKIP_LABELS,
 } from "../services/people.js";
 import { companyKey, cleanCompanyName, cleanDomain, companyDTO, domainOfUrl, LOGO_SOURCES } from "../services/companies.js";
 import { findLogoCandidates, safeFetch } from "../services/logoFetch.js";
@@ -1393,7 +1393,8 @@ router.put("/:id/rsvp", wrap(async (req, res) => {
     existing: current,
     person: {
       name: p.name, firstName: p.firstName, lastName: p.lastName, email: p.email,
-      pass: p.primary ? { ticketId: p.primary.ticketId, type: p.primary.type } : null,
+      // Their 2026 pass when they also hold another event's (services/people.js rsvpPass): the RSVP is the 2026 event's.
+      pass: rsvpPass(p) ? { ticketId: rsvpPass(p).ticketId, type: rsvpPass(p).type } : null,
       // CxO Breakfasts: their pass's switch (or the speaker type) and any breakfast already on their RSVP.
       ...rsvpRulesFor(p),
     },
