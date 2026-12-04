@@ -12,7 +12,7 @@ import { sendSequentially } from "../services/profileRequest.js";
 import { planRecipients, usableEmail } from "../services/attendingCampaign.js";
 import {
   REMINDER_CAMPAIGN, REMINDER_COOLDOWN_MS, SAMPLE_REMINDER, planReminders, reminderCounts, reminderEmailFor,
-  sendRsvpReminder, withReminderStatus, campaignSendStore, makeReminderSender, reminderJob,
+  sendRsvpReminder, withReminderStatus, campaignSendStore, makeReminderSender, reminderJob, stillToRemind,
 } from "../services/rsvpReminder.js";
 
 /* =========================================================
@@ -38,6 +38,10 @@ const router = express.Router();
 router.use(requireAdmin);
 
 export const SEND_GAP_MS = 600;
+// A send to everyone reads the RSVPs again every this many emails (about every 15 seconds), so people who RSVP
+// while it runs aren't reminded. One read per group, not one per email.
+const RSVP_RECHECK_EVERY = 25;
+const RSVP_SELECT = "ticketId firstName lastName spam";
 const testPerAdmin = makeLimiter({ max: 10, windowMs: 60 * 60 * 1000 });
 
 async function audit(req, action, detail = "") {
@@ -53,7 +57,7 @@ async function currentRows() {
     User.find({ "tickets.0": { $exists: true } }).select("name email jobTitle organization banned tickets").lean(),
     Attendee.find({}).select("name email eventKey ticketId ticketType details hiddenByStaff purchaseDate").lean(),
     Subscription.find({ subscribed: false }).select("email").lean(),
-    Rsvp.find({ spam: { $ne: true } }).select("ticketId firstName lastName spam").lean(),
+    Rsvp.find({ spam: { $ne: true } }).select(RSVP_SELECT).lean(),
     CampaignSend.find({ campaign: REMINDER_CAMPAIGN }).select("email status sentAt error sends").lean(),
   ]);
   const { recipients } = planRecipients({ ...onlyEventPasses({ users, guests }), optedOut: optedOut.map((s) => s.email) });
@@ -139,7 +143,15 @@ router.post("/send-all", requireManagement, async (req, res) => {
   const by = String(req.user.email || req.user._id);
   (async () => {
     try {
-      await sendSequentially(todo, async (r) => {
+      let turn = 0;
+      let rsvps = null;   // null until the first re-read: the list is fresh for the first group
+      await sendSequentially(todo, async (row) => {
+        if (turn++ && turn % RSVP_RECHECK_EVERY === 1) {
+          // A failed re-read keeps the last list: the run goes on as it used to.
+          rsvps = await Rsvp.find({ spam: { $ne: true } }).select(RSVP_SELECT).lean().catch(() => rsvps);
+        }
+        const r = rsvps ? stillToRemind(row, rsvps) : row;
+        if (!r) { job.state.skipped++; return; }   // RSVP'd since the run started
         try {
           const out = await sendTo(r, by);
           if (out === "skipped" || out === "unsubscribed") job.state.skipped++; else job.state.sent++;

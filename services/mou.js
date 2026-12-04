@@ -201,7 +201,9 @@ export function fillWording(wording, { partner = "", event = "", qty = null, val
 /** One MOU line from the panel, against its catalogue item (or the line's own snapshot) → { value } | { error }. */
 export function lineFrom(input = {}, item) {
   if (!item) return { error: "One of the items is no longer in the catalogue." };
-  const qty = input.qty === "" || input.qty === null || input.qty === undefined ? (item.qty ?? null) : Number(input.qty);
+  // Not sent = the catalogue's (or the line's own) number. Sent empty = staff cleared it: it stays cleared
+  // (it used to come back from the line's snapshot, so the export printed the number they had removed).
+  const qty = input.qty === undefined ? (item.qty ?? null) : input.qty === "" || input.qty === null ? null : Number(input.qty);
   if (qty !== null && (!Number.isInteger(qty) || qty < 0 || qty > 100000)) return { error: `${item.name}: how many is a whole number.` };
   const unlockAt = input.unlockAt === "" || input.unlockAt === null || input.unlockAt === undefined ? null : Number(input.unlockAt);
   if (unlockAt !== null && (!Number.isInteger(unlockAt) || unlockAt < 1 || unlockAt > 100000)) return { error: `${item.name}: the ticket milestone is a whole number.` };
@@ -332,7 +334,8 @@ export function mouDocument(m, issuer = {}, { final = false } = {}) {
   return {
     title: "MEMORANDUM OF UNDERSTANDING",
     number: m.number || "Draft",
-    dateLabel: longDay(String(m.exportedAt ? new Date(m.exportedAt).toISOString() : new Date().toISOString()).slice(0, 10)),
+    // The export's date only on the exported document: a draft reopened after an export prints today's.
+    dateLabel: longDay(String(final && m.exportedAt ? new Date(m.exportedAt).toISOString() : new Date().toISOString()).slice(0, 10)),
     banner: final ? "" : (m.status === "review" ? "DRAFT FOR REVIEW" : "DRAFT"),
     company: co,
     parties: {

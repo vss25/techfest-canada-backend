@@ -6,7 +6,7 @@ import { requireManagement } from "../middleware/adminAuth.js";
 import { draftId, publishedId, publishedFromDraft, previewQueryError, eventKeyFor, eventConfigFields } from "../services/cmsDrafts.js";
 import EventConfig from "../models/EventConfig.js";
 import { cmsFieldsFor, CMS_TYPES, missingRequired, toSanityPatch, sessionDoc, auditCreateDetail, auditEditDetail } from "../services/cmsSchema.js";
-import { planShift, readShift, shiftSummary } from "../services/agendaShift.js";
+import { planShift, readShift, shiftStored, shiftSummary } from "../services/agendaShift.js";
 import CmsChange from "../models/CmsChange.js";
 import { applyPatch, changeTitle, changedFields, cleanDoc, newDocId, overlayChanges, pickIds, publishOrder, strongRefs, weakRefs, withAssetUrls, TYPE_LABELS } from "../services/cmsWorkflow.js";
 import { publishingState, refuseWhilePaused, setPublishingPaused } from "../services/cmsPublishing.js";
@@ -165,7 +165,7 @@ router.post("/session/import", async (req, res) => {
 });
 
 /* "Running late": shift agenda times in one step on event day.
-   Body { id, minutes, scope?: "stage" | "day", only? }. The session `id` keeps its
+   Body { id, minutes, scope?: "stage" | "day", only?, event? }. The session `id` keeps its
    start and its end moves by `minutes`; every session after it in scope moves both
    times (rules in services/agendaShift.js). All patches go in one transaction, each
    pinned to the revision we just read, so it's all or nothing and an edit made in
@@ -186,11 +186,38 @@ router.post("/session/shift", async (req, res) => {
     }
     only = body.only;
   }
+  // The event whose agenda is on screen: only its sessions move. Without it, the sessions sharing an event with this one.
+  const event = typeof body.event === "string" && validId(body.event.trim()) ? body.event.trim() : "";
   try {
-    const out = await query(`*[_type == "session" && !(_id in path("drafts.**"))]{ _id, _rev, title, day, time, endTime, stage, isBreak }`);
-    const plan = planShift(out.result || [], id, minutes, scope, { only });
+    // Every version of every session: the live documents, the ones on staging and the unsent
+    // work. The plan is made on the newest version of each (what the agenda page shows, so a
+    // session that was never published can be shifted too), and every stored version moves,
+    // or a later "send to staging" / publish would put the old times back.
+    const out = await query(`*[_type == "session"]{ _id, _rev, title, day, time, endTime, stage, isBreak, "events": events[]._ref }`);
+    const stored = out.result || [];
+    const rows = await CmsChange.find({ type: "session" }).lean();
+    const stagedIds = new Set(rows.filter(isStaged).map((r) => r.docId));
+    const live = new Map(stored.filter((d) => !String(d._id).startsWith("drafts.")).map((d) => [d._id, d]));
+    const staged = new Map(stored.filter((d) => String(d._id).startsWith("drafts.") && stagedIds.has(publishedId(d._id))).map((d) => [publishedId(d._id), d]));
+    const wips = new Map(rows.filter((r) => r.wip).map((r) => [r.docId, r.wip]));
+    const newest = overlayChanges([...live.values()], [...staged.values()], [...wips].map(([docId, wip]) => ({ docId, wip })));
+    const plan = planShift(newest, id, minutes, scope, { only, event });
     if (plan.error) return res.status(plan.status || 400).json({ error: plan.error });
-    await mutate(plan.changes.map((c) => ({ patch: { id: c._id, ...(c._rev ? { ifRevisionID: c._rev } : {}), set: c.set } })));
+    const patches = [], unsent = [];
+    plan.changes.forEach((c, i) => {
+      for (const d of [live.get(c._id), staged.get(c._id)]) {
+        const set = d && shiftStored(d, minutes, i === 0);
+        if (set) patches.push({ patch: { id: d._id, ...(d._rev ? { ifRevisionID: d._rev } : {}), set } });
+      }
+      const set = wips.has(c._id) && shiftStored(wips.get(c._id), minutes, i === 0);
+      if (set) {
+        unsent.push({ updateOne: { filter: { docId: c._id, wip: { $ne: null } },
+          // wipAt moves too, so a "send to staging" running right now doesn't take these for the save it read.
+          update: { $set: { ...Object.fromEntries(Object.entries(set).map(([k, v]) => [`wip.${k}`, v])), wipAt: new Date() } } } });
+      }
+    });
+    if (patches.length) await mutate(patches);
+    if (unsent.length) await CmsChange.bulkWrite(unsent);
     await audit(req, "cms_agenda_shift", "session", id, shiftSummary(plan));
     res.json({
       ok: true, minutes, scope,
@@ -271,7 +298,12 @@ async function stageRows(req, rows) {
   if (!rows.length) return [];
   await mutate(rows.map((r) => ({ createOrReplace: { ...weakRefs(r.wip), _id: draftId(r.docId), _type: r.type } })));
   const now = new Date();
-  await CmsChange.updateMany({ docId: { $in: rows.map((r) => r.docId) } }, { $set: { wip: null, stagedAt: now, stagedBy: who(req) }, $unset: { wipAt: 1, wipBy: 1 } });
+  // The unsent work is cleared only where it's still the save that was just sent: a save that
+  // landed while Sanity was being written stays as unsent work on top of what's now on staging.
+  await CmsChange.bulkWrite(rows.flatMap((r) => [
+    { updateOne: { filter: { docId: r.docId, wipAt: r.wipAt ?? null }, update: { $set: { wip: null, stagedAt: now, stagedBy: who(req) }, $unset: { wipAt: 1, wipBy: 1 } } } },
+    { updateOne: { filter: { docId: r.docId, wip: { $ne: null } }, update: { $set: { stagedAt: now, stagedBy: who(req) } } } },
+  ]));
   for (const r of rows) await audit(req, "cms_stage", r.type, r.docId, changeTitle(r.type, r.wip));
   return rows.map((r) => r.docId);
 }

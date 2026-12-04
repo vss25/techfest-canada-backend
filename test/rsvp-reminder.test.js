@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planRecipients } from "../services/attendingCampaign.js";
 import {
-  REMINDER_COOLDOWN_MS, buildRsvpReminderEmail, planReminders, reminderCounts, rsvpLink, withReminderStatus,
+  REMINDER_COOLDOWN_MS, buildRsvpReminderEmail, planReminders, reminderCounts, rsvpLink, stillToRemind, withReminderStatus,
 } from "../services/rsvpReminder.js";
 
 const users = [
@@ -69,4 +69,16 @@ test("reminder email: one button per open ticket, everything escaped", () => {
   assert.match(two.html, /RSVP for Sam Colleague/);
   assert.ok(!two.html.includes("<b>Pat</b>"));
   assert.match(two.text, /Each ticket needs its own RSVP/);
+});
+
+test("stillToRemind: someone who RSVPs while a send to everyone runs is left out", () => {
+  const { recipients } = planRecipients({ users, guests });
+  const row = { ...planReminders(recipients, rsvps).rows[0], due: true, status: "never" };
+  assert.equal(stillToRemind(row, rsvps).tickets.length, 2);
+  // One of their two tickets RSVP'd since: the reminder covers only the other, and the row's own fields stay.
+  const one = stillToRemind(row, [...rsvps, { ticketId: "AAA111BBB222" }]);
+  assert.deepEqual(one.tickets.map((t) => t.ticketId), ["ccc333ddd444"]);
+  assert.equal(one.due, true);
+  // Both RSVP'd since: no reminder.
+  assert.equal(stillToRemind(row, [...rsvps, { ticketId: "aaa111bbb222" }, { ticketId: "ccc333ddd444" }]), null);
 });

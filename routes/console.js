@@ -758,7 +758,7 @@ router.post("/staff", requireManagement, async (req, res) => {
   await user.save();
   const action = volunteer ? (created ? "volunteer_add" : "volunteer_set") : (created ? "staff_add" : "staff_promote");
   await audit(req, action, "user", user._id, email);
-  res.status(created ? 201 : 200).json({ id: String(user._id), email, name: user.name, role, created });
+  res.status(created ? 201 : 200).json({ id: String(user._id), email, name: user.name, role, created, staffRole: volunteer ? "" : (user.staffRole || "management") });
 });
 
 router.delete("/staff/:id", requireManagement, async (req, res) => {
@@ -835,7 +835,9 @@ router.get("/tickets", async (req, res) => {
 // Spreadsheet of every visible ticket with what the buyer told us at checkout.
 // Management only: it holds phone numbers and other personal details.
 router.get("/tickets/export", requireManagement, async (req, res) => {
-  const rows = (await allTicketRows()).filter((r) => !r.hidden);
+  // ?eventKey= : the panel's chosen event only, like the list above (none = every event, as before).
+  const ek = String(req.query.eventKey || "").trim();
+  const rows = (await allTicketRows()).filter((r) => !r.hidden && (!ek || r.eventKey === ek));
   const cell = (v) => {
     const s = Array.isArray(v) ? v.join("; ") : typeof v === "boolean" ? (v ? "Yes" : "No") : String(v ?? "");
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -1208,7 +1210,10 @@ router.post("/tickets/profile-request", requireManagement, async (req, res) => {
   if (!profileLinksReady()) {
     return res.status(503).json({ error: "Profile links can't be signed: set WALLET_LINK_SECRET (or JWT_SECRET) on the server." });
   }
-  const { eligible, skipped } = planProfileRequests(await allTicketRows(), { keys, force });
+  // eventKey (the panel's chosen event): only that event's tickets are asked, like the list. Sends by key don't pass it.
+  const ek = typeof req.body?.eventKey === "string" ? req.body.eventKey.trim() : "";
+  const all = await allTicketRows();
+  const { eligible, skipped } = planProfileRequests(ek ? all.filter((r) => r.eventKey === ek) : all, { keys, force });
 
   if (req.body?.preview) {
     const sampleRow = eligible.find((r) => r.key === req.body?.sampleKey) || eligible[0];
@@ -1500,6 +1505,12 @@ async function linkManualPasses(site) {
 // after linking manual passes to their speaker (linkManualPasses). Safe to run again.
 // → { total, created, existing, excluded, createdNames, excludedNames, linkedNames, mergedNames, duplicateNames }
 router.post("/speaker-passes/sync", requireManagement, async (req, res) => {
+  // Speaker Passes are always the 2026 main event's: with another event chosen in the panel this would add
+  // 2026 passes while that event's list stayed empty, so it is refused in plain words.
+  const ek = typeof req.body?.eventKey === "string" ? req.body.eventKey.trim() : "";
+  if (ek && ek !== DEFAULT_EVENT_KEY) {
+    return res.status(409).json({ error: "Speaker Passes are only made for TTFC 2026. Choose TTFC 2026 in the top bar.", code: "other_event" });
+  }
   try {
     const site = await loadWebsite({ fresh: true });
     if (!site) throw new Error("speaker list unavailable");

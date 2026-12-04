@@ -183,8 +183,9 @@ router.put("/admin/promos/:id", requireAdmin, async (req, res) => {
     const current = await Promo.findById(req.params.id).lean();
     if (!current) return res.status(404).json({ error: "Not found" });
     if (isManagement(req.user)) {
-      // A manager's change counts as approving what they leave in place.
-      if (current.approval?.needed && (update.active === true || "discount" in update || "maxUses" in update)) {
+      // A manager switching a waiting code on approves it. Editing its terms alone doesn't: that used to clear
+      // "Waits for a manager" while leaving the code off, so it looked approved and still didn't work.
+      if (current.approval?.needed && update.active === true) {
         update.approval = { ...(current.approval || {}), needed: false, by: who(req), at: new Date() };
       }
     } else {

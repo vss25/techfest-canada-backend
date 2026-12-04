@@ -10,3 +10,12 @@ test("complimentary tickets need a full name, a valid email and a known pass", (
   assert.equal(validateComplimentary({ name: "App Review", email: "a@b.co", tier: "gold" }).ok, false);
   assert.ok(COMP_TIERS.includes("apex"));
 });
+
+test("a quick free pass is refused when another event is chosen in the panel", () => {
+  const body = { name: "App Review", email: "a@b.co", tier: "power" };
+  assert.equal(validateComplimentary({ ...body, eventKey: "ttfc-2026-main" }).ok, true);
+  assert.equal(validateComplimentary({ ...body, eventKey: "" }).ok, true); // older panels send none
+  const other = validateComplimentary({ ...body, eventKey: "ttfc-2027-vancouver" });
+  assert.equal(other.ok, false);
+  assert.match(other.error, /TTFC 2026/);
+});

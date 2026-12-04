@@ -179,9 +179,12 @@ router.patch("/leads/:id", wrap(async (req, res) => {
     else {
       const u = mongoose.isValidObjectId(b.ownerId) ? await User.findOne({ _id: b.ownerId, role: "admin" }).select("name email").lean() : null;
       if (!u) return res.status(400).json({ error: "Pick a staff member from the list." });
+      // Whoever had the lead before: their open task moves too (it used to move only while nobody owned it,
+      // so handing a lead from one person to another left the task with the first).
+      const from = mongoose.isValidObjectId(lead.assignedTo) ? [null, lead.assignedTo] : [null];
       Object.assign(lead, { assignedTo: String(u._id), assignedToName: u.name || u.email, assignedAt: new Date() });
       // Their "Reply to hot lead" task follows the lead's owner.
-      await Commitment.updateMany({ ...taskFilter(lead.leadName), status: "open", ownerId: null },
+      await Commitment.updateMany({ ...taskFilter(lead.leadName), status: "open", ownerId: { $in: from } },
         { $set: { ownerId: u._id, ownerName: u.name || u.email } }).catch(() => {});
     }
     changed.push("owner");

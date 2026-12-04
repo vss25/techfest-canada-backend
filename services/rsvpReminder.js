@@ -78,6 +78,14 @@ export function planReminders(recipients = [], rsvps = []) {
 }
 
 /**
+ * One row checked again against a newer RSVP list, while a send to everyone is running: the row with only the
+ * tickets still waiting, or null when they've all RSVP'd since the list was made (so they get no reminder).
+ */
+export function stillToRemind(row, rsvps = []) {
+  return planReminders([row], rsvps).rows[0] || null;
+}
+
+/**
  * Each row with its reminder history: status "never" | "reminded" | "failed" | "sending",
  * `reminders` (how many went out), `sentAt` (the last one) and `due` (Send to all includes it).
  */
