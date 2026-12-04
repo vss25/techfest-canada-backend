@@ -487,7 +487,10 @@ router.post("/:type", async (req, res, next) => {
         if (taken?.result || await CmsChange.exists({ docId: id })) return res.status(409).json({ error: "There is already an event for that city, year and type." });
       } else if (ONE_DOC[type]) {
         id = type;
-        const taken = await query(`count(*[_id in [$id, $d]])`, { id, d: draftId(id) });
+        // Only the live document or admin work blocks this. A draft left in Sanity from outside the admin
+        // (never shown here, never published by the workflow) used to block it too, so the page could be
+        // neither added nor edited; now the first save starts over and sending it to staging replaces that draft.
+        const taken = await query(`count(*[_id == $id])`, { id });
         if (taken?.result || await CmsChange.exists({ docId: id })) return res.status(409).json({ error: `${ONE_DOC[type]} already exists. Edit it instead.` });
       } else {
         id = newDocId(type);
