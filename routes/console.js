@@ -897,7 +897,9 @@ const spamScope = (req) => (req.query.spam === "1" ? { spam: true } : { spam: { 
 
 router.get("/brochure-downloads", async (req, res) => {
   await backfillSpamFlags();
-  const filter = { ...downloadsFilter(req.query.q), ...spamScope(req) };
+  // ?eventKey= : one event's brochure downloads (Dec 6 2026, each event has its own brochure).
+  const ek = /^[a-z0-9-]{3,80}$/.test(String(req.query.eventKey || "")) ? String(req.query.eventKey) : "";
+  const filter = { ...downloadsFilter(req.query.q), ...spamScope(req), ...(ek ? { eventKey: ek } : {}) };
   const page = Math.max(0, Number(req.query.page) || 0), size = 50;
   const [rows, total, all, spam] = await Promise.all([
     Brochure.find(filter).sort({ createdAt: -1 }).skip(page * size).limit(size).lean(),

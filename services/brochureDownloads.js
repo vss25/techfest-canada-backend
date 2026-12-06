@@ -1,3 +1,4 @@
+import { eventKeyOf, cleanInterests } from "./eventBrochure.js";
 /* =========================================================
    Brochure downloads (website /brochures page)
    ---------------------------------------------------------
@@ -120,7 +121,14 @@ export function validateBrochureRequest(body) {
   if (v.phone && (!/\d/.test(v.phone) || LINKISH_RE.test(v.phone))) return fail("phone", "Enter a valid phone number");
 
   const brochure = cleanText(b.brochure) || DEFAULT_BROCHURE;
-  if (!Object.prototype.hasOwnProperty.call(BROCHURES, brochure)) return fail("brochure", "Unknown brochure");
+  // An event's own brochure (Dec 6 2026): "event:<eventKey>"; the route checks the event has one uploaded.
+  const eventKey = eventKeyOf(brochure);
+  if (!eventKey && !Object.prototype.hasOwnProperty.call(BROCHURES, brochure)) return fail("brochure", "Unknown brochure");
+  if (eventKey) {
+    v.eventKey = eventKey;
+    v.interests = cleanInterests(b.interests);
+    v.newsConsent = b.newsConsent === true;
+  }
 
   return {
     ok: true,
@@ -170,6 +178,7 @@ export function websiteBase(env = process.env) {
 /** The PDF's address: the uploaded copy (`uploaded`, already checked by cleanSiteFileUrl) when set, else the website's. */
 export function brochureUrl(brochure, base = EVENT.website, uploaded = "") {
   if (uploaded) return uploaded;
+  if (brochure?.url) return brochure.url;   // an event's own brochure: its uploaded PDF
   return `${String(base).replace(/\/+$/, "")}${brochure.path}`;
 }
 
@@ -237,7 +246,9 @@ export function downloadRow(d) {
     email: d.email || "", company: d.company || "", jobTitle: d.jobTitle || "",
     industry: d.industry || "", phone: d.phone || "",
     brochure: d.brochure || DEFAULT_BROCHURE,
-    brochureTitle: brochure?.title || d.brochure || "",
+    // An event's own brochure: "<event key> brochure" until the panel names the event (it knows the event list).
+    brochureTitle: brochure?.title || (d.eventKey ? `${d.eventKey} brochure` : d.brochure || ""),
+    eventKey: d.eventKey || "", interests: d.interests || [], newsConsent: d.eventKey ? !!d.newsConsent : null,
     page: d.page || "", referrer: d.referrer || "",
     // Saved before emailing existed → "legacy"
     emailStatus: d.emailStatus || "legacy",
@@ -258,7 +269,7 @@ export function csvCell(v) {
 
 export const CSV_HEAD = [
   "Downloaded (UTC)", "First name", "Last name", "Email", "Company", "Job title", "Industry", "Phone",
-  "Brochure", "Page", "Referrer", "Brochure email", "Sales notified",
+  "Brochure", "Page", "Referrer", "Brochure email", "Sales notified", "Event", "Interested in", "Event news by email",
 ];
 
 const STATUS_LABEL = {
@@ -273,6 +284,7 @@ export function downloadsCsv(rows) {
       r.createdAt ? new Date(r.createdAt).toISOString().replace("T", " ").slice(0, 19) : "",
       r.firstName, r.lastName, r.email, r.company, r.jobTitle, r.industry, r.phone,
       r.brochureTitle, r.page, r.referrer, status, r.salesNotified,
+      r.eventKey, r.interests.join("; "), r.newsConsent === null ? "" : r.newsConsent ? "Yes" : "No",
     ].map(csvCell).join(",");
   });
   return "﻿" + [CSV_HEAD.map(csvCell).join(","), ...lines].join("\n");

@@ -8,6 +8,10 @@ import {
 } from "../services/brochureDownloads.js";
 import { sendBrochureEmail, sendBrochureReceiptEmail } from "../services/emailService.js";
 import { BROCHURE_URL_KEY, savedSiteFileUrl } from "../services/siteFiles.js";
+import { loadEventBrochure } from "../services/eventBrochure.js";
+
+/* Swappable in tests. */
+export const brochureDeps = { loadEventBrochure };
 
 /* =========================================================
    Brochure downloads — mounted at /api/brochure
@@ -35,8 +39,8 @@ const emailLimiter = makeLimiter({ max: 5, windowMs: 60 * 60 * 1000 });
 const TOO_MANY = "Too many requests. Please try again later or email sales@thetechfestival.com.";
 
 /** Email the brochure, then the sales receipt, and record what happened. Never throws. */
-async function deliverBrochure(doc) {
-  const brochure = BROCHURES[doc.brochure];
+async function deliverBrochure(doc, eventBrochure = null) {
+  const brochure = eventBrochure || BROCHURES[doc.brochure];
   const base = websiteBase();
   // The PDF uploaded in Admin › Site settings › Large site files (Sanity CDN), else the website's copy.
   // The uploaded copy replaces the sponsorship brochure only; other PDFs are the website's own.
@@ -82,6 +86,9 @@ router.post("/submit", async (req, res) => {
     const check = validateBrochureRequest(body);
     if (!check.ok) return res.status(400).json({ success: false, message: check.error, field: check.field });
     const v = check.value;
+    // An event's own brochure: only while that event has one uploaded (the website shows the form only then).
+    const eventBrochure = v.eventKey ? await brochureDeps.loadEventBrochure(v.eventKey) : null;
+    if (v.eventKey && !eventBrochure) return res.status(400).json({ success: false, message: "This brochure isn't available right now. Email sales@thetechfestival.com and we'll send it.", field: "brochure" });
 
     if (!emailLimiter.hit(v.email)) return res.status(429).json({ success: false, message: TOO_MANY });
 
@@ -93,7 +100,7 @@ router.post("/submit", async (req, res) => {
         ...v, userAgent: cleanText(req.headers["user-agent"]).slice(0, 300),
         emailStatus: "blocked", spam: true, spamReason: bot,
       });
-      return res.status(201).json({ success: true, message: "Saved successfully", emailed: true });
+      return res.status(201).json({ success: true, message: "Saved successfully", emailed: true, ...(eventBrochure ? { url: eventBrochure.url } : {}) });
     }
 
     // Same person, same brochure, emailed in the last 10 minutes → save, don't email again.
@@ -107,9 +114,10 @@ router.post("/submit", async (req, res) => {
       emailStatus: recent ? "duplicate" : "sending",
     });
 
-    res.status(201).json({ success: true, message: "Saved successfully", emailed: !recent });
+    // `url`: the event brochure's PDF, so the page can offer "Download it now" straight away.
+    res.status(201).json({ success: true, message: "Saved successfully", emailed: !recent, ...(eventBrochure ? { url: eventBrochure.url } : {}) });
 
-    if (!recent) deliverBrochure(doc);
+    if (!recent) deliverBrochure(doc, eventBrochure);
   } catch (err) {
     console.error(err);
     if (!res.headersSent) res.status(500).json({ success: false, message: "Server error" });

@@ -14,6 +14,11 @@ const brochureSchema = new mongoose.Schema({
 
   // Which brochure (key in services/brochureDownloads.js BROCHURES), and where they were
   brochure:  { type: String, default: "sponsorship" },
+  // An event's own brochure (brochure "event:<eventKey>", Dec 6 2026): that event, what they ticked, and whether
+  // they asked for event news by email (unticked by default: Canada's anti-spam law needs consent for news).
+  eventKey:    { type: String },
+  interests:   { type: [String], default: undefined },
+  newsConsent: { type: Boolean },
   page:      { type: String, default: "" },
   referrer:  { type: String, default: "" },
   userAgent: { type: String, default: "" },

@@ -111,7 +111,7 @@ export function buildBrochureEmail({ firstName = "", brochure, link = "", attach
   const first = String(firstName || "").trim();
   const hello = first ? `Hi ${esc(first)},` : "Hi there,";
   const title = brochure?.title || "TTFC 2026 brochure";
-  const subject = BROCHURE_SUBJECT;
+  const subject = brochure?.subject || BROCHURE_SUBJECT;
   const preheader = attached
     ? `Your copy of the ${title} is attached, with a download link if you need it again.`
     : `Here's your download link for the ${title}.`;
@@ -123,8 +123,8 @@ export function buildBrochureEmail({ firstName = "", brochure, link = "", attach
 <!-- message -->
 <tr><td class="em-panel em-pad" bgcolor="${C.panel}" style="background:${C.panel};padding:34px 32px 8px;">
   <p class="em-text" style="margin:0 0 12px;font-family:${SANS};font-size:16px;line-height:25px;color:${C.text};">${hello}</p>
-  <h1 class="em-ink em-h1" style="margin:0 0 14px;font-family:${SANS};font-size:28px;line-height:34px;font-weight:800;color:${C.ink};letter-spacing:-0.5px;">Your TTFC 2026 brochure</h1>
-  <p class="em-text" style="margin:0 0 14px;font-family:${SANS};font-size:16px;line-height:25px;color:${C.text};">Thanks for your interest in <strong class="em-ink" style="color:${C.ink};">${esc(EVENT.name)}</strong>, ${esc(EVENT.dates)} at ${esc(EVENT.venue)}, Toronto.</p>
+  <h1 class="em-ink em-h1" style="margin:0 0 14px;font-family:${SANS};font-size:28px;line-height:34px;font-weight:800;color:${C.ink};letter-spacing:-0.5px;">${esc(brochure?.heading || "Your TTFC 2026 brochure")}</h1>
+  <p class="em-text" style="margin:0 0 14px;font-family:${SANS};font-size:16px;line-height:25px;color:${C.text};">${brochure?.eventKey ? `Thanks for your interest in <strong class="em-ink" style="color:${C.ink};">${esc(brochure.eventName || brochure.title)}</strong>.</p>` : `Thanks for your interest in <strong class="em-ink" style="color:${C.ink};">${esc(EVENT.name)}</strong>, ${esc(EVENT.dates)} at ${esc(EVENT.venue)}, Toronto.</p>`}
   <p class="em-text" style="margin:0;font-family:${SANS};font-size:16px;line-height:25px;color:${C.text};">${how}</p>
 </td></tr>
 
@@ -159,9 +159,9 @@ export function buildBrochureEmail({ firstName = "", brochure, link = "", attach
   const text = [
     first ? `Hi ${first},` : "Hi there,",
     "",
-    "Your TTFC 2026 brochure",
+    brochure?.heading || "Your TTFC 2026 brochure",
     "",
-    `Thanks for your interest in ${EVENT.name}, ${EVENT.dates} at ${EVENT.venue}, Toronto.`,
+    brochure?.eventKey ? `Thanks for your interest in ${brochure.eventName || brochure.title}.` : `Thanks for your interest in ${EVENT.name}, ${EVENT.dates} at ${EVENT.venue}, Toronto.`,
     attached ? "Your copy is attached to this email. You can also download it again here:" : "Download your copy here:",
     link,
     "",
@@ -206,6 +206,8 @@ export function buildBrochureReceiptEmail({ lead = {}, brochure, delivery = "" }
     ["Industry", lead.industry],
     ["Phone", lead.phone],
     ["Brochure", title],
+    ["Interested in", (lead.interests || []).join(", ")],
+    ["Event news by email", lead.eventKey ? (lead.newsConsent ? "Yes, asked for it" : "No") : ""],
     ["When", `${when} (Toronto)`],
     ["Page", lead.page],
     ["Came from", lead.referrer],
