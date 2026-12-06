@@ -1842,6 +1842,7 @@ router.post("/tickets/hide", async (req, res) => {
 
 // Hide every duplicate (same email), keeping each person's most recent ticket.
 // Body: { preview: true } returns what would be hidden without changing anything.
+// Hiding is management only (Dec 6 2026): it changes every staff list and the sales numbers at once.
 router.post("/tickets/hide-duplicates", async (req, res) => {
   const rows = await allTicketRows();
   const keys = duplicateKeys(rows);
@@ -1849,6 +1850,7 @@ router.post("/tickets/hide-duplicates", async (req, res) => {
     const set = new Set(keys);
     return res.json({ count: keys.length, rows: rows.filter((r) => set.has(r.key)) });
   }
+  if (!isManagement(req.user)) return res.status(403).json({ error: "Only management can hide duplicates." });
   const changed = await setHidden(keys, true);
   await audit(req, "tickets_hide_duplicates", "ticket", "", `${changed} duplicate ticket(s)`);
   if (changed) await deskGuestChanged({ ticketIds: keys.map((k) => String(k).split(":").pop()), user: req.user });
