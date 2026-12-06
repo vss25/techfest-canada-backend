@@ -36,7 +36,7 @@ const adminMiddleware = (req, res, next) => requireAdmin(req, res, next);
 // Fields a create/update may set. eventKey is set at create and never changes.
 const EDITABLE = [
   "name", "slug", "description", "inclusions", "exclusions", "priceCents",
-  "currency", "capacity", "active", "salesStart", "salesEnd", "sortOrder"
+  "priceAfterCents", "currency", "capacity", "active", "salesStart", "salesEnd", "sortOrder"
 ];
 
 /** A pass's events (eventKey MULTI_EVENT_KEY): checked against Admin › Events. → error or null; sets body.covers. */
@@ -80,6 +80,12 @@ function ticketTypeError(body, { creating = false } = {}) {
     const p = Number(body.priceCents);
     if (!Number.isInteger(p) || p < 0) {
       return "priceCents must be a whole number of cents, 0 or more";
+    }
+  }
+  if (body.priceAfterCents !== undefined && body.priceAfterCents !== null) {
+    const a = Number(body.priceAfterCents);
+    if (!Number.isInteger(a) || a < 0) {
+      return "priceAfterCents must be a whole number of cents, 0 or more (or null for none)";
     }
   }
   if (body.capacity !== undefined && body.capacity !== null) {

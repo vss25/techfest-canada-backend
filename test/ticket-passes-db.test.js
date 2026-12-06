@@ -227,3 +227,23 @@ test("a pass's capacity counts across all its events", { skip }, async () => {
   assert.equal(r.status, 409);
   assert.match(r.body.error, /sold out/);
 });
+
+test("the public list shows only tickets on sale today, and the early bird's price after (Dec 6 2026)", { skip }, async () => {
+  const mk = (b) => call("POST", "/api/admin/ticket-types", { body: { eventKey: TOR, ...b } });
+  assert.equal((await mk({ name: "Bad after", priceCents: 100, priceAfterCents: 1.5 })).status, 400);
+  const eb = await mk({ name: "Early Bird", priceCents: 69900, priceAfterCents: 99900, salesEnd: "2099-09-30" });
+  assert.equal(eb.status, 201, JSON.stringify(eb.body));
+  await mk({ name: "Later", priceCents: 99900, salesStart: "2099-10-01" });
+  await mk({ name: "Gone", priceCents: 50000, salesEnd: "2020-01-01" });
+  const odd = await mk({ name: "Odd after", priceCents: 50000, priceAfterCents: 40000 });
+  const types = (await call("GET", `/api/tickets/types?eventKey=${TOR}`, { as: null })).body.types;
+  const names = types.map((t) => t.name);
+  assert.ok(names.includes("Early Bird"));
+  assert.ok(!names.includes("Later"), "not on sale yet");
+  assert.ok(!names.includes("Gone"), "past its last day");
+  assert.equal(types.find((t) => t.name === "Early Bird").priceAfterCents, 99900);
+  assert.equal(types.find((t) => t.name === "Odd after").priceAfterCents, null, "only when higher");
+  // Clearing it.
+  const r = await call("PATCH", `/api/admin/ticket-types/${odd.body.ticketType._id}`, { body: { priceAfterCents: null } });
+  assert.equal(r.status, 200);
+});

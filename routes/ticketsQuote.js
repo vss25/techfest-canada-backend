@@ -6,6 +6,7 @@ import { ticketTypeKey } from "../services/ticketTypeDefaults.js";
 import { MULTI_EVENT_KEY, sellsAt } from "../services/ticketSales.js";
 import { priceBasket, cleanEventDiscount } from "../services/pricingEngine.js";
 import { resolveOrderPromo } from "../services/orderPromo.js";
+import { saleState } from "../services/saleWindow.js";
 
 const router = express.Router();
 
@@ -131,7 +132,10 @@ router.get("/types", async (req, res) => {
       eventKey,
       defaults: typesKey !== eventKey,   // the default Briefing tickets
       quantityDiscount: cleanEventDiscount(event.settings?.quantityDiscount),
-      types: [...types, ...passes].map((t) => ({
+      // Only tickets on sale today (Dec 6 2026): one whose "On sale from" day is still ahead stays hidden
+      // until that day (the Power Pass after the Early Bird), and one past its last day drops off.
+      // Checkout refuses both anyway (routes/orders.js).
+      types: [...types, ...passes].filter((t) => saleState(t) === "").map((t) => ({
         id: String(t._id),
         name: t.name,
         slug: t.slug,
@@ -139,6 +143,8 @@ router.get("/types", async (req, res) => {
         inclusions: t.inclusions || [],
         exclusions: t.exclusions || [],
         priceCents: t.priceCents,
+        // The price after this early-bird price (shown as "Goes to $999 after …"), only when higher.
+        priceAfterCents: Number.isInteger(t.priceAfterCents) && t.priceAfterCents > t.priceCents ? t.priceAfterCents : null,
         currency: t.currency || "CAD",
         // Never the number (Dec 6 2026, the owner, of the Early Bird's 100: "don't tell the number to visitors"):
         // only whether the ticket is limited. Checkout still enforces the count (routes/orders.js).

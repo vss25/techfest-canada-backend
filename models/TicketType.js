@@ -41,6 +41,12 @@ const ticketTypeSchema = new mongoose.Schema(
       required: true,
       min: 0
     },
+    // The price once this early-bird price ends (Dec 6 2026, the owner: "Early bird. Goes to $999
+    // after Sept 30"): shown under the price, never struck out (no one has paid it yet). Unset = no line.
+    priceAfterCents: {
+      type: Number,
+      min: 0
+    },
     currency: {
       type: String,
       default: "CAD",
