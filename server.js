@@ -48,6 +48,7 @@ import ticketsQuoteRoutes from "./routes/ticketsQuote.js"; // POST /api/tickets/
 import ordersRoutes from "./routes/orders.js"; // POST /api/orders/multi-checkout: one booker, N named attendees
 import kycRoutes from "./routes/kyc.js";
 import brochureRoutes from "./routes/brochure.js";
+import translateRoutes from "./routes/translate.js";
 import formsRoutes from "./routes/forms.js";
 import rsvpRoutes from "./routes/rsvp.js";           // TTFC 2026 RSVPs (website /rsvp, unlinked)
 import { publicRouter as stayUpdatedRouter, adminRouter as waitlistAdminRouter } from "./routes/stayUpdated.js"; // "Stay updated": the TTFC 2027 waitlist
@@ -204,6 +205,7 @@ app.use("/api/orders", ordersRoutes); // POST /multi-checkout: multi-attendee or
 app.use("/api/leads", leadsRoutes);
 app.use("/api/kyc", kycRoutes);
 app.use("/api/brochure", brochureRoutes);
+app.use("/api/translate", translateRoutes); // POST { lang: "fr", texts }: the website in French, translated once and saved (services/translate.js)
 app.use("/api/forms", formsRoutes);         // POST /:form (volunteer, speaker, exhibit, sponsor, partnership, inquiry)
 app.use("/api/rsvp", publicCache(60), rsvpRoutes);           // GET /options, POST /lookup, POST /
 app.use("/api/stay-updated", stayUpdatedRouter); // POST / : join the TTFC 2027 waitlist (website /stay-updated, the web app, the apps)
