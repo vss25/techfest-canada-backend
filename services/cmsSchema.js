@@ -4,6 +4,7 @@ import { parseVideoUrl } from "./videoLinks.js";
 
 const str = (max) => ({ kind: "string", max });
 const url = { kind: "url" };
+const href = { kind: "href" };                          // a link: a page of the site ("/…"), https, mailto: or tel: (cleanHref)
 const num = { kind: "number" };
 const bool = { kind: "boolean" };
 const img = { kind: "image" };
@@ -186,6 +187,22 @@ export const CMS_FIELDS = {
     // "Who's invited" on the event page (empty = the website's built-in list, if it has one) and the note under it.
     invited: invitedGroups,
     invitedNote: str(400),
+    // The Exhibit section on the event page (Dec 6 2026, the owner: "I need this to be turned on and off. I also need
+    // this to be fully editable"). Unset = the design's own words, links and floor plan box. {city} in the heading
+    // and text is the event's city. Website: src/lib/exhibitSection.js.
+    exhibitShow: { ...bool, default: true },  // off: the section isn't on the event page (phone or computer)
+    exhibitHeading: str(160),                 // "Put your product in front of {city}'s buyers."
+    exhibitText: str(800),                    // the paragraph under it (computers; phones show heading, box and links)
+    exhibitLink1Label: str(60),               // "Become an exhibitor →" ("" with a link = the design's words)
+    exhibitLink1Url: href,                    // unset = the event's Exhibit page
+    exhibitLink2Label: str(60),               // "See who's exhibiting →"
+    exhibitLink2Url: href,                    // unset = the event's Exhibitors page
+    exhibitLink2Show: { ...bool, default: true },
+    exhibitFloorImage: img,                   // the floor plan picture in the box (unset: the note below)
+    exhibitFloorNote: str(200),               // "The floor plan is published closer to the event."
+    exhibitFloorLinkLabel: str(60),           // "View the floor plan →"
+    exhibitFloorLinkUrl: href,                // e.g. the floor plan PDF (unset: the event's floor plan as before)
+    exhibitFloorLinkShow: { ...bool, default: true },
   },
   // A YouTube or Vimeo video shown on the website (Nov 18 2026). Only the link is stored; the
   // provider streams it. Where it shows: the home page, the Media page, chosen events, chosen speakers.
@@ -541,6 +558,11 @@ export function toSanityPatch(type, body, { creating, draft = false }) {
         set.provider = parsed.provider;
         set.videoId = parsed.videoId;
         break;
+      }
+      case "href": {
+        const h = cleanHref(v);
+        if (!h) return { set, unset, error: `${key}: use a page of the site (starting with /), an https link, mailto: or tel:` };
+        set[key] = h; break;
       }
       case "url": {
         let u = String(v).trim();

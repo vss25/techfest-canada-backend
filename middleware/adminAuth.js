@@ -65,9 +65,15 @@ export async function requirePanel(req, res, next) {
     const authHeader = req.headers.authorization;
     if (!authHeader) return res.status(401).json({ error: "No token" });
     decoded = jwt.verify(authHeader.split(" ")[1], process.env.JWT_SECRET);
-    user = await User.findById(decoded.id);
   } catch {
     return res.status(401).json({ error: "Unauthorized" });
+  }
+  // As in requireAdmin: only a bad or expired token is "not signed in". The database being slow is a 503,
+  // so the panel keeps the sign-in (it used to sign staff out from the People pages and on load).
+  try { user = await User.findById(decoded.id); }
+  catch (err) {
+    console.error("PANEL AUTH ERROR:", err?.name || "error");
+    return res.status(503).json({ error: "We couldn't check your sign-in just now. Please try again.", code: "try_again" });
   }
   if (!user || (user.role !== "admin" && user.role !== "volunteer")) return res.status(403).json({ error: "Admin only" });
   if (signedInWithoutPassword(decoded) || (user.role === "volunteer" && !passwordSignIn(decoded, user))) {
