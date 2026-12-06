@@ -140,7 +140,9 @@ router.get("/types", async (req, res) => {
         exclusions: t.exclusions || [],
         priceCents: t.priceCents,
         currency: t.currency || "CAD",
-        capacity: t.capacity ?? null,
+        // Never the number (Dec 6 2026, the owner, of the Early Bird's 100: "don't tell the number to visitors"):
+        // only whether the ticket is limited. Checkout still enforces the count (routes/orders.js).
+        limited: t.capacity !== undefined && t.capacity !== null,
         salesStart: t.salesStart ? new Date(t.salesStart).toISOString() : null,
         salesEnd: t.salesEnd ? new Date(t.salesEnd).toISOString() : null,
         ...(t.eventKey === MULTI_EVENT_KEY
