@@ -17,6 +17,8 @@ const scale = { kind: "number", min: 30, max: 250 };   // logo size, % of the de
 const stats = { kind: "stats" };                        // About page numbers: [{ value, suffix?, label, iconName? }]
 const date = { kind: "date" };                          // "YYYY-MM-DD"
 const images = { kind: "images" };                      // photo gallery: [image] (asset ids), at most 24
+const photos = { kind: "photos" };                      // an event's gallery page: [{ image, tag?, alt? }], at most 400 (Dec 6 2026)
+const sanityPdf = { kind: "sanityPdf" };                // a PDF uploaded to this project's Sanity files (Admin's upload): its URL
 const refs = { kind: "refs" };                          // event ids → [{ _type: "reference", _ref }]
 const ref = { kind: "ref" };                            // one document id → { _type: "reference", _ref }
 const eventRows = { kind: "eventRows" };                // a partner's Partners page row for each event: [{ event, row }]
@@ -203,6 +205,17 @@ export const CMS_FIELDS = {
     exhibitFloorLinkLabel: str(60),           // "View the floor plan →"
     exhibitFloorLinkUrl: href,                // e.g. the floor plan PDF (unset: the event's floor plan as before)
     exhibitFloorLinkShow: { ...bool, default: true },
+    // Dec 6 2026 (the owner: "Post the Event Each events will also have a gallery page. Each Event will also have its
+    // own brochure that customers can download after providing their details from that event page"). Approved boards
+    // 19–22 of the design canvas. Website: /<city>/<year>/<type>/gallery and the event page's Brochure section.
+    galleryPhotos: photos,                    // the gallery page's photos, in order, each with an optional tag and description
+    galleryCover: img,                        // the gallery page's top picture (unset: the first photo)
+    galleryCredit: str(120),                  // "Photos by …"
+    galleryShow: oneOf("auto", "on", "off"),  // auto (unset): once the event has started and has photos
+    brochurePdf: sanityPdf,                   // this event's brochure (unset: no Brochure section on the event page)
+    brochureTitle: str(120),                  // "The City Briefing - Vancouver brochure" (unset: "<event name> brochure")
+    brochurePages: { kind: "number", min: 1, max: 200 },
+    brochureCover: img,                       // its cover beside the form (unset: a plain card)
   },
   // A YouTube or Vimeo video shown on the website (Nov 18 2026). Only the link is stored; the
   // provider streams it. Where it shows: the home page, the Media page, chosen events, chosen speakers.
@@ -599,6 +612,28 @@ export function toSanityPatch(type, body, { creating, draft = false }) {
         set[key] = rows; break;
       }
       case "boolean": set[key] = v === true || v === "true"; break;
+      case "photos": {
+        if (!Array.isArray(v)) return { set, unset, error: `${key} must be a list` };
+        if (v.length > 400) return { set, unset, error: `${key}: at most 400 photos` };
+        const out = [];
+        const seen = new Set();
+        for (const item of v) {
+          const id = typeof item === "object" ? String(item?.asset?._ref || item?.asset || item?.image || "") : String(item || "");
+          if (!/^image-[A-Za-z0-9]+-\d+x\d+-[a-z0-9]+$/.test(id)) return { set, unset, error: `${key}: upload each photo first` };
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const tag = typeof item === "object" ? String(item.tag || "").replace(/\s+/g, " ").trim().slice(0, 40) : "";
+          const alt = typeof item === "object" ? String(item.alt || "").replace(/\s+/g, " ").trim().slice(0, 200) : "";
+          out.push({ _key: `p${id.slice(6, 22)}`, _type: "image", asset: { _type: "reference", _ref: id }, ...(tag ? { tag } : {}), ...(alt ? { alt } : {}) });
+        }
+        if (!out.length) { unset.push(key); break; }
+        set[key] = out; break;
+      }
+      case "sanityPdf": {
+        const u = String(v).trim();
+        if (!/^https:\/\/cdn\.sanity\.io\/files\/021qtoci\/production\/[A-Za-z0-9_-]{8,128}\.pdf$/.test(u)) return { set, unset, error: `${key}: upload the PDF first` };
+        set[key] = u; break;
+      }
       case "images": {
         if (!Array.isArray(v)) return { set, unset, error: `${key} must be a list` };
         if (v.length > 24) return { set, unset, error: `${key}: at most 24 photos` };
