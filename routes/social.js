@@ -1,3 +1,4 @@
+import { PASS_ERRORS } from "../services/passAccess.js";
 import express from "express";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
@@ -36,7 +37,7 @@ import { canMessage, canRequest, messagesOffError, requestsOffError } from "../s
 import { contactAccess, applyAccess } from "../services/contactAccess.js";
 import { cardsFor } from "../services/cards.js";
 import { publicTier, typesTier } from "../services/teamRoles.js";
-import { personAccess, rightsFor, overridesContact, rightError, RIGHT_ERRORS } from "../services/appRights.js";
+import { personAccess, rightsFor, overridesContact, rightError } from "../services/appRights.js";
 import { rightsContext, RIGHTS_SELECT } from "../services/rightsStore.js";
 import {
   CONTACT_SELECT, SHARE_OFF_ERROR, contactItemsFor, contactCardDTO, cleanItems, cleanShareIds, accountEmailOf,
@@ -83,6 +84,7 @@ async function requireUser(req, res, next) {
     const acc = personAccess(user, req.ctx);
     req.types = acc.types;
     req.rights = acc.rights;
+    req.passAccess = acc.passAccess;
     // Hide from app (services/appHide.js): req.appHidden = they're hidden, so what they do reaches nobody (they
     // can't tell); req.shadow = the hidden people they don't see (none for staff and moderators); req.unseen =
     // blocks + shadow, for every read of other people and their things.
@@ -111,7 +113,9 @@ async function postView(req, post) {
 }
 
 /** 403 with a readable line unless the signed-in person has `right`. */
-const needRight = (right) => (req, res, next) => (req.rights[right] ? next() : res.status(403).json({ error: rightError(right, req.ctx.flags) }));
+// A view-only pass (services/passAccess.js) gets its own sentence.
+const shareOffError = (req) => (req.passAccess === "view" ? PASS_ERRORS.shareContact : SHARE_OFF_ERROR);
+const needRight = (right) => (req, res, next) => (req.rights[right] ? next() : res.status(403).json({ error: rightError(right, req.ctx.flags, req.passAccess) }));
 
 /** "approved" or "held" after moderation; never throws. */
 async function statusFor(text, userId, context) {
@@ -137,6 +141,8 @@ router.get("/me", async (req, res) => {
   res.json({
     ...userCard(req.user, { exhibitors, matrix, self: true }), email: req.user.email, isAdmin: isAdmin(req.user), role: req.user.role || "user",
     types: req.types, rights: req.rights,
+    // "view" | "full" | null: what their 2027 pass allows in the app (services/passAccess.js).
+    passAccess: req.passAccess || null,
     contactCard: contactCardDTO(req.user, req.rights),
   });
 });
@@ -172,7 +178,7 @@ router.put("/contact-card", async (req, res) => {
 /* What people who scan my connect QR get (the QR sheet's checklist). Copied onto each
    in-person connection made by a scan of my QR, unless I'd already picked for that person. */
 router.put("/contact-card/qr-share", async (req, res) => {
-  if (!req.rights.shareContact) return res.status(403).json({ error: SHARE_OFF_ERROR });
+  if (!req.rights.shareContact) return res.status(403).json({ error: shareOffError(req) });
   if (!shareSaves.hit(String(req.user._id))) return res.status(429).json({ error: TOO_FAST });
   const ids = cleanShareIds(req.body?.share, contactItemsFor(req.user));
   if (!ids) return res.status(400).json({ error: "share must be a list of contact detail ids" });
@@ -331,7 +337,7 @@ router.get("/users/:id", async (req, res) => {
 router.put("/users/:id/share", async (req, res) => {
   const id = String(req.params.id);
   if (!isObjectId(id) || id === String(req.user._id) || isShadowed(req, id)) return res.status(404).json({ error: "Not found" });
-  if (!req.rights.shareContact) return res.status(403).json({ error: SHARE_OFF_ERROR });
+  if (!req.rights.shareContact) return res.status(403).json({ error: shareOffError(req) });
   if (!shareSaves.hit(String(req.user._id))) return res.status(429).json({ error: TOO_FAST });
   const ids = cleanShareIds(req.body?.share, contactItemsFor(req.user));
   if (!ids) return res.status(400).json({ error: "share must be a list of contact detail ids" });
@@ -636,7 +642,7 @@ router.post("/connections/request", async (req, res) => {
   }
   // New requests need the sender's sendRequests and the target's receiveRequests (types + staff switch,
   // e.g. VIPs; staff and moderators may still ask). Rows above (theirs included) still work.
-  if (!req.rights.sendRequests) return res.status(403).json({ error: RIGHT_ERRORS.sendRequests });
+  if (!req.rights.sendRequests) return res.status(403).json({ error: rightError("sendRequests", req.ctx.flags, req.passAccess) });
   if (!canRequest({ sender: req.user, target, senderRights: req.rights, targetRights: rightsFor(target, req.ctx) })) {
     return res.status(403).json({ error: requestsOffError(target) });
   }
@@ -719,7 +725,7 @@ router.post("/connections/in-person", async (req, res) => {
    Nothing about the holder (name, email, ticket) in any refusal; nothing logged. No cap on scans (the organiser: "Don't
    keep a cap on scan"): the apps tell people that what they allow to share goes to anyone who scans their pass. */
 router.post("/connections/by-pass", async (req, res) => {
-  if (!req.rights.shareContact) return res.status(403).json({ code: "share_off", error: SHARE_OFF_ERROR });
+  if (!req.rights.shareContact) return res.status(403).json({ code: "share_off", error: shareOffError(req) });
   const refuse = (key) => {
     const e = PASS_CONNECT_ERRORS[key];
     return res.status(e.status).json({ code: e.code, error: e.error });
@@ -855,7 +861,7 @@ router.get("/messages/:userId", async (req, res) => {
 router.post("/messages/:userId", async (req, res) => {
   const body = trimBody(req.body?.body, 2000);
   if (!body) return res.status(400).json({ error: "body required" });
-  if (!req.rights.sendMessages) return res.status(403).json({ error: RIGHT_ERRORS.sendMessages });
+  if (!req.rights.sendMessages) return res.status(403).json({ error: rightError("sendMessages", req.ctx.flags, req.passAccess) });
   const to = await User.findById(req.params.userId).select(`_id ${RIGHTS_SELECT}`);
   if (!to || isShadowed(req, to._id)) return res.status(404).json({ error: "User not found" });
   if (req.blocked.has(String(to._id))) return res.status(403).json({ error: "You can't message this person." });

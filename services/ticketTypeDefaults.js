@@ -28,6 +28,7 @@ export async function ticketTypeKey(eventKey, Model = TicketType) {
 export const COPY_FIELDS = [
   "name", "slug", "description", "inclusions", "exclusions", "priceCents",
   "currency", "capacity", "active", "salesStart", "salesEnd", "sortOrder",
+  "priceAfterCents", "appAccess",
 ];
 
 export function copyOf(type, eventKey) {

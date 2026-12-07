@@ -1,3 +1,4 @@
+import { applyPassAccess, passLevelOf, PASS_ERRORS } from "./passAccess.js";
 import {
   PERSON_TYPES, isStaff, typeInfo, publicTypes, cleanTypes, storedTypes, autoTypes, holdsPass, legacyVip,
 } from "./teamRoles.js";
@@ -136,11 +137,14 @@ export function effectiveRights(types, matrix = DEFAULT_MATRIX, person = null, f
  */
 export function personAccess(user, ctx = {}) {
   const info = typeInfo(user, ctx.exhibitors || null);
+  // App access by pass (Dec 6 2026, services/passAccess.js): "view" | "full" | null (not decided by passes).
+  const passAccess = passLevelOf(user, ctx.passes || null);
   return {
     ...info,
     // What other people see: their badge types (never rights; never VIP since Oct 21 2026).
     publicTypes: publicTypes(info.types),
-    rights: effectiveRights(info.types, ctx.matrix, user, ctx.flags),
+    rights: applyPassAccess(effectiveRights(info.types, ctx.matrix, user, ctx.flags), info.types, passAccess),
+    passAccess,
   };
 }
 
@@ -176,7 +180,8 @@ const FLAG_ERRORS = {
 };
 
 /** The 403 line for a missing right (a global switch that's off gets its own line). */
-export function rightError(right, flags = {}) {
+export function rightError(right, flags = {}, passAccess = null) {
+  if (passAccess === "view" && PASS_ERRORS[right]) return PASS_ERRORS[right];
   if (right === "post" && flags?.allowPosts === false) return FLAG_ERRORS.post;
   if (right === "createGroups" && flags?.allowGroups === false) return FLAG_ERRORS.createGroups;
   return RIGHT_ERRORS[right] || "Your account can't do that in the app.";

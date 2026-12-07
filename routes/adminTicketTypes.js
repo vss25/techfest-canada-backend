@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import TicketType from "../models/TicketType.js";
 import { requireAdmin, requireManagement } from "../middleware/adminAuth.js";
 import { recordAudit } from "../services/auditLog.js";
+import { clearPassIndex } from "../services/rightsStore.js";
 import Order from "../models/Order.js";
 import EventConfig from "../models/EventConfig.js";
 import { DEFAULT_BRIEFING_KEY, copyOf, ensureOwnCopy, ticketTypeKey, usesBriefingDefaults } from "../services/ticketTypeDefaults.js";
@@ -36,7 +37,7 @@ const adminMiddleware = (req, res, next) => requireAdmin(req, res, next);
 // Fields a create/update may set. eventKey is set at create and never changes.
 const EDITABLE = [
   "name", "slug", "description", "inclusions", "exclusions", "priceCents",
-  "priceAfterCents", "currency", "capacity", "active", "salesStart", "salesEnd", "sortOrder"
+  "priceAfterCents", "appAccess", "currency", "capacity", "active", "salesStart", "salesEnd", "sortOrder"
 ];
 
 /** A pass's events (eventKey MULTI_EVENT_KEY): checked against Admin › Events. → error or null; sets body.covers. */
@@ -87,6 +88,9 @@ function ticketTypeError(body, { creating = false } = {}) {
     if (!Number.isInteger(a) || a < 0) {
       return "priceAfterCents must be a whole number of cents, 0 or more (or null for none)";
     }
+  }
+  if (body.appAccess !== undefined && !["full", "view"].includes(body.appAccess)) {
+    return "appAccess must be \"full\" or \"view\"";
   }
   if (body.capacity !== undefined && body.capacity !== null) {
     const c = Number(body.capacity);
@@ -229,6 +233,7 @@ router.post("/", authMiddleware, adminMiddleware, requireManagement, async (req,
     applyEditable(ticketType, body);
     if (body.covers) ticketType.covers = body.covers;
     await ticketType.save();
+    clearPassIndex();   // its app access may have changed (services/passAccess.js)
     recordAudit(req, "create", "ticket-type", String(ticketType._id),
       `Created ticket type "${ticketType.name}" for ${ticketType.eventKey}`);
     res.status(201).json({ ticketType });
@@ -259,6 +264,7 @@ router.patch("/:id", authMiddleware, adminMiddleware, requireManagement, async (
     applyEditable(ticketType, body);
     if (body.covers) ticketType.covers = body.covers;
     await ticketType.save();
+    clearPassIndex();   // its app access may have changed (services/passAccess.js)
     recordAudit(req, "update", "ticket-type", String(ticketType._id),
       `Updated ticket type "${ticketType.name}" for ${ticketType.eventKey}`,
       { fields: Object.keys(body) });

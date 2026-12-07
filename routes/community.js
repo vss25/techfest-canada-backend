@@ -49,7 +49,9 @@ async function requireUser(req, res, next) {
     const rows = await Block.find({ $or: [{ userId: user._id }, { blockedId: user._id }] }).lean();
     req.blocked = new Set(rows.map((r) => String(String(r.userId) === String(user._id) ? r.blockedId : r.userId)));
     req.ctx = await rightsContext();
-    req.rights = personAccess(user, req.ctx).rights;
+    const acc = personAccess(user, req.ctx);
+    req.rights = acc.rights;
+    req.passAccess = acc.passAccess;
     // Hide from app (services/appHide.js), as in routes/social.js: req.appHidden = they're hidden (what they do reaches
     // nobody); req.shadow = hidden people they don't see (none for moderators); req.unseen = blocks + shadow.
     let hide;
@@ -82,7 +84,7 @@ async function discussionsFor(req, list) {
 /** Moderators (the moderate right; staff accounts always) approve, see pending items and any group's chat. */
 const isModerator = (req) => !!req.rights.moderate;
 /** 403 with a readable line unless the signed-in person has `right`. */
-const needRight = (right) => (req, res, next) => (req.rights[right] ? next() : res.status(403).json({ error: rightError(right, req.ctx.flags) }));
+const needRight = (right) => (req, res, next) => (req.rights[right] ? next() : res.status(403).json({ error: rightError(right, req.ctx.flags, req.passAccess) }));
 
 async function statusFor(text, userId, context, fallback = "approved") {
   if (!moderationConfigured()) return fallback;
