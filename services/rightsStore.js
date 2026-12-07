@@ -2,6 +2,9 @@ import { AppContent } from "../models/Admin.js";
 import { mergeMatrix, personAccess } from "./appRights.js";
 import { switchOn } from "./liveSwitches.js";
 import { loadExhibitors } from "./exhibitorCache.js";
+import Attendee from "../models/Attendee.js";
+import TicketType from "../models/TicketType.js";
+import { buildPassIndex, OLD_EVENT } from "./passAccess.js";
 
 /* =========================================================
    Where the app rights matrix lives: one AppContent row
@@ -52,10 +55,31 @@ export async function loadFlags() {
   return { allowPosts, allowGroups };
 }
 
-/** Everything rights checks need, loaded once per request: { matrix, flags, exhibitors }. */
+/* App access by pass (services/passAccess.js): who holds which pass, kept for a minute like the exhibitor
+   passes. A failed read keeps the last copy; with none, passes decide nothing (everyone keeps today's rights). */
+const PASS_TTL = 60_000;
+let passCache = { at: 0, index: null };
+export async function loadPassIndex() {
+  if (passCache.index && Date.now() - passCache.at < PASS_TTL) return passCache.index;
+  try {
+    const [types, passes] = await Promise.all([
+      TicketType.find({}, { eventKey: 1, slug: 1, appAccess: 1 }).lean(),
+      Attendee.find({ $or: [{ eventKey: { $ne: OLD_EVENT } }, { claimedBy: { $exists: true, $ne: null } }] })
+        .select("claimedBy ticketId ticketType eventKey").lean(),
+    ]);
+    passCache = { at: Date.now(), index: buildPassIndex(types, passes) };
+  } catch (err) {
+    console.error("PASS ACCESS READ ERROR:", err?.message || err);
+    if (!passCache.index) return null;
+  }
+  return passCache.index;
+}
+export const clearPassIndex = () => { passCache = { at: 0, index: null }; };
+
+/** Everything rights checks need, loaded once per request: { matrix, flags, exhibitors, passes }. */
 export async function rightsContext() {
-  const [matrix, flags, exhibitors] = await Promise.all([loadMatrix(), loadFlags(), loadExhibitors()]);
-  return { matrix, flags, exhibitors };
+  const [matrix, flags, exhibitors, passes] = await Promise.all([loadMatrix(), loadFlags(), loadExhibitors(), loadPassIndex()]);
+  return { matrix, flags, exhibitors, passes };
 }
 
 /** { types, publicTypes, kind, booth, rights } for one account (loads the context). */

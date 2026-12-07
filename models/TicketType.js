@@ -47,6 +47,13 @@ const ticketTypeSchema = new mongoose.Schema(
       type: Number,
       min: 0
     },
+    // What this pass allows in the TTFC app (Dec 6 2026, services/passAccess.js): "full" (message, connect,
+    // share contact details) or "view" (see who's attending only). Unset = full.
+    appAccess: {
+      type: String,
+      enum: ["full", "view"],
+      default: "full"
+    },
     currency: {
       type: String,
       default: "CAD",
