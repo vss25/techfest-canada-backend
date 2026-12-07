@@ -35,10 +35,12 @@ test("each pass's level: view, full, best of several, the default Briefing copy,
   assert.equal(passLevelOf(u("u-y", [{ ticketId: "zz", eventKey: "ttfc-2027-toronto-main", type: "unknown-slug" }]), index), "full", "unknown ticket = full");
 });
 
-test("anyone with a 2026 pass keeps today's access", () => {
-  assert.equal(passLevelOf(u("u-alum"), index), null);
-  assert.equal(passLevelOf(u("u-power", [{ ticketId: "old1", eventKey: "ttfc-2026-main", type: "power" }]), index), null);
-  assert.equal(passLevelOf(u("u-power", [{ ticketId: "old1", type: "connect" }]), index), null, "no eventKey = 2026");
+test("a 2026 pass is view-only; a full 2027 pass still wins", () => {
+  assert.equal(passLevelOf(u("u-alum"), index), "view");
+  assert.equal(passLevelOf(u("u-old", [{ ticketId: "old1", eventKey: "ttfc-2026-main", type: "apex" }]), index), "view", "even a 2026 Apex");
+  assert.equal(passLevelOf(u("u-old", [{ ticketId: "old1", type: "connect" }]), index), "view", "no eventKey = 2026");
+  assert.equal(passLevelOf(u("u-both", [{ ticketId: "old1", eventKey: "ttfc-2026-main", type: "power" }]), index), "full", "with a full 2027 pass");
+  assert.equal(applyPassAccess({ sendMessages: true }, ["exhibitor"], passLevelOf(u("u-alum"), index)).sendMessages, true, "a 2026 exhibitor keeps theirs");
   assert.equal(passLevelOf(u("u-power", [{ ticketId: "old1", eventKey: "ttfc-2026-main", type: "power", hiddenByStaff: true }]), index), "view", "a hidden pass doesn't count");
 });
 

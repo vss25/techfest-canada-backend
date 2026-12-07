@@ -8,10 +8,11 @@
 
    Who it applies to: people whose only type is attendee (staff,
    speakers, exhibitors, volunteers, vendors and media keep their
-   column's rights) and whose passes are ALL from 2027 on: anyone who
-   holds a 2026 pass keeps today's full access ("2026 pass holders keep
-   today's full access"). Holding several 2027 passes = the best one
-   (one full pass makes them full). One attendee list for every event:
+   column's rights). A 2026 pass counts as view-only (Dec 6 2026, the
+   owner: "for 2026 attendees other than sponsors, exhibitors, allow them
+   to see 2027 attendees but not send messages"; exhibitors keep theirs
+   through their type). Holding several passes = the best one (one full
+   2027 pass makes them full). One attendee list for every event:
    full access isn't limited to the event the pass is for.
 
    Pure; the index is loaded (and cached) by services/rightsStore.js.
@@ -65,7 +66,7 @@ export function buildPassIndex(ticketTypes = [], passes = []) {
   return { types, byTicket, byUser };
 }
 
-/** "view" | "full" | null (no 2027 pass, or a 2026 pass: not decided by passes). */
+/** "view" | "full" | null (no pass: not decided by passes). A 2026 pass ("old") counts as view. */
 export function passLevelOf(user, index) {
   if (!user || !index) return null;
   const levels = new Set(index.byUser.get(String(user._id)) || []);
@@ -75,7 +76,7 @@ export function passLevelOf(user, index) {
     if (id && index.byTicket.has(id)) levels.add(index.byTicket.get(id));
     else levels.add(isOld(t.eventKey) ? "old" : levelFor(index.types, t.eventKey, t.type));
   }
-  if (!levels.size || levels.has("old")) return null;
+  if (!levels.size) return null;
   return levels.has("full") ? "full" : "view";
 }
 
