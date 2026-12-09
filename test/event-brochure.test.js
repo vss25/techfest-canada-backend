@@ -61,3 +61,43 @@ test("CMS: gallery photos and the brochure PDF are checked", async () => {
   assert.match(toSanityPatch("event", { brochurePdf: "https://evil.com/x.pdf" }, { creating: false, draft: true }).error, /upload the PDF/);
   assert.match(toSanityPatch("event", { galleryPhotos: ["not-an-image"] }, { creating: false, draft: true }).error, /upload each photo/);
 });
+
+/* Dec 9 2026: where the form was opened, and the event named in the sales receipt and the admin row. */
+import { cleanSource as _cleanSource, sourceLabel as _sourceLabel } from "../services/eventBrochure.js";
+import { validateBrochureRequest as _validate, downloadRow as _row, downloadsCsv as _csv } from "../services/brochureDownloads.js";
+import { buildBrochureReceiptEmail as _receipt } from "../services/brochureEmail.js";
+
+test("brochure source: only the known places are kept, and each has a label", () => {
+  assert.equal(_cleanSource("nav"), "nav");
+  assert.equal(_cleanSource("why"), "why");
+  assert.equal(_cleanSource("section"), "section");
+  assert.equal(_cleanSource("<script>"), "");
+  assert.equal(_cleanSource(undefined), "");
+  assert.match(_sourceLabel("nav"), /menu bar/);
+  assert.match(_sourceLabel("why"), /intro text/);
+  assert.equal(_sourceLabel("nope"), "");
+});
+
+test("brochure source: saved for an event brochure, shown in the receipt, the admin row and the spreadsheet", () => {
+  const check = _validate({ firstName: "Ada", lastName: "Lovelace", email: "ada@example.com", brochure: "event:ttfc-2027-montreal-briefing", source: "nav" });
+  assert.equal(check.ok, true);
+  assert.equal(check.value.source, "nav");
+  assert.equal(check.value.eventKey, "ttfc-2027-montreal-briefing");
+
+  const lead = { ...check.value, eventName: "The City Briefing - Montreal", createdAt: new Date("2026-12-09T15:00:00Z") };
+  const mail = _receipt({ lead, brochure: { title: "The City Briefing - Montreal brochure", eventKey: lead.eventKey, eventName: lead.eventName }, delivery: "link" });
+  assert.match(mail.subject, /^Brochure download \(The City Briefing - Montreal\): Ada Lovelace/);
+  assert.match(mail.text, /Event: The City Briefing - Montreal/);
+  assert.match(mail.text, /Opened from: "Download brochure" button in the event menu bar/);
+
+  const row = _row({ _id: "1", ...lead });
+  assert.equal(row.brochureTitle, "The City Briefing - Montreal brochure");
+  assert.equal(row.source, "nav");
+  assert.match(_csv([{ _id: "1", ...lead }]), /Opened from/);
+});
+
+test("brochure source: the sponsorship brochure has none", () => {
+  const check = _validate({ firstName: "Ada", lastName: "Lovelace", email: "ada@example.com", source: "nav" });
+  assert.equal(check.ok, true);
+  assert.equal(check.value.source, undefined);
+});

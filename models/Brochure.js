@@ -19,6 +19,10 @@ const brochureSchema = new mongoose.Schema({
   eventKey:    { type: String },
   interests:   { type: [String], default: undefined },
   newsConsent: { type: Boolean },
+  // Dec 9 2026: the event's name when it was downloaded, and where on its page the form was opened
+  // ("section" | "nav" | "why", services/eventBrochure.js SOURCES).
+  eventName:   { type: String },
+  source:      { type: String },
   page:      { type: String, default: "" },
   referrer:  { type: String, default: "" },
   userAgent: { type: String, default: "" },

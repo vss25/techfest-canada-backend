@@ -11,6 +11,7 @@
 ========================================================= */
 
 import { C, SANS, DISPLAY } from "./ticketEmail.js";
+import { sourceLabel } from "./eventBrochure.js";
 import { EVENT, escapeHtml as esc } from "./ticketInfo.js";
 import { SALES_INBOX } from "./brochureDownloads.js";
 import { appStoreBlockCss, appStoreBlockHtml, appStoreBlockLines } from "./appStoreBlock.js";
@@ -192,7 +193,9 @@ export function buildBrochureReceiptEmail({ lead = {}, brochure, delivery = "" }
   const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ") || lead.email || "Someone";
   const title = brochure?.title || lead.brochure || "Brochure";
   const when = torontoTime(lead.createdAt);
-  const subject = `Brochure download: ${name}${lead.company ? `, ${lead.company}` : ""}`.replace(/[\r\n]+/g, " ").slice(0, 200);
+  // Dec 9 2026: an event's brochure names its event in the subject, so Vancouver and Montréal requests can't be mixed up.
+  const evName = lead.eventKey ? (brochure?.eventName || lead.eventName || "") : "";
+  const subject = `Brochure download${evName ? ` (${evName})` : ""}: ${name}${lead.company ? `, ${lead.company}` : ""}`.replace(/[\r\n]+/g, " ").slice(0, 200);
   const preheader = `${name} downloaded the ${title} on ${when} (Toronto).`;
 
   const delivered = DELIVERY_LABEL[delivery] || "Not sent";
@@ -206,6 +209,8 @@ export function buildBrochureReceiptEmail({ lead = {}, brochure, delivery = "" }
     ["Industry", lead.industry],
     ["Phone", lead.phone],
     ["Brochure", title],
+    ["Event", lead.eventKey ? (brochure?.eventName || lead.eventName || lead.eventKey) : ""],
+    ["Opened from", sourceLabel(lead.source)],
     ["Interested in", (lead.interests || []).join(", ")],
     ["Event news by email", lead.eventKey ? (lead.newsConsent ? "Yes, asked for it" : "No") : ""],
     ["When", `${when} (Toronto)`],
