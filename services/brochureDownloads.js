@@ -1,4 +1,4 @@
-import { eventKeyOf, cleanInterests } from "./eventBrochure.js";
+import { eventKeyOf, cleanInterests, cleanSource, sourceLabel } from "./eventBrochure.js";
 /* =========================================================
    Brochure downloads (website /brochures page)
    ---------------------------------------------------------
@@ -128,6 +128,7 @@ export function validateBrochureRequest(body) {
     v.eventKey = eventKey;
     v.interests = cleanInterests(b.interests);
     v.newsConsent = b.newsConsent === true;
+    v.source = cleanSource(b.source);
   }
 
   return {
@@ -247,7 +248,9 @@ export function downloadRow(d) {
     industry: d.industry || "", phone: d.phone || "",
     brochure: d.brochure || DEFAULT_BROCHURE,
     // An event's own brochure: "<event key> brochure" until the panel names the event (it knows the event list).
-    brochureTitle: brochure?.title || (d.eventKey ? `${d.eventKey} brochure` : d.brochure || ""),
+    // (Dec 9 2026: the event's name is saved with the download, so the list and the spreadsheet name the right event.)
+    brochureTitle: brochure?.title || (d.eventKey ? `${d.eventName || d.eventKey} brochure` : d.brochure || ""),
+    eventName: d.eventName || "", source: d.source || "", sourceLabel: sourceLabel(d.source),
     eventKey: d.eventKey || "", interests: d.interests || [], newsConsent: d.eventKey ? !!d.newsConsent : null,
     page: d.page || "", referrer: d.referrer || "",
     // Saved before emailing existed → "legacy"
@@ -269,7 +272,7 @@ export function csvCell(v) {
 
 export const CSV_HEAD = [
   "Downloaded (UTC)", "First name", "Last name", "Email", "Company", "Job title", "Industry", "Phone",
-  "Brochure", "Page", "Referrer", "Brochure email", "Sales notified", "Event", "Interested in", "Event news by email",
+  "Brochure", "Page", "Referrer", "Brochure email", "Sales notified", "Event", "Interested in", "Event news by email", "Opened from",
 ];
 
 const STATUS_LABEL = {
@@ -284,7 +287,7 @@ export function downloadsCsv(rows) {
       r.createdAt ? new Date(r.createdAt).toISOString().replace("T", " ").slice(0, 19) : "",
       r.firstName, r.lastName, r.email, r.company, r.jobTitle, r.industry, r.phone,
       r.brochureTitle, r.page, r.referrer, status, r.salesNotified,
-      r.eventKey, r.interests.join("; "), r.newsConsent === null ? "" : r.newsConsent ? "Yes" : "No",
+      r.eventKey, r.interests.join("; "), r.newsConsent === null ? "" : r.newsConsent ? "Yes" : "No", r.sourceLabel,
     ].map(csvCell).join(",");
   });
   return "﻿" + [CSV_HEAD.map(csvCell).join(","), ...lines].join("\n");

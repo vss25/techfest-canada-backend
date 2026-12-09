@@ -20,6 +20,17 @@ export function eventKeyOf(id) {
   return /^[a-z0-9-]{3,80}$/.test(k) ? k : "";
 }
 
+/* Where on the event page the form was opened (Dec 9 2026, the owner: "When you notify in email and update the admin
+   panel, make sure you mark the correct source"): the page's Brochure section, the button in the event's menu bar, or
+   the button under the intro text (both open the pop-up). Saved with the download; unknown or missing = "". */
+export const SOURCES = {
+  section: "Brochure section on the event page",
+  nav: "\"Download brochure\" button in the event menu bar (pop-up)",
+  why: "\"Download the brochure\" button under the intro text (pop-up)",
+};
+export const cleanSource = (v) => (Object.prototype.hasOwnProperty.call(SOURCES, String(v ?? "")) ? String(v) : "");
+export const sourceLabel = (v) => SOURCES[String(v ?? "")] || "";
+
 /** The interests ticked on the form, from the known list only. */
 export function cleanInterests(v) {
   const list = Array.isArray(v) ? v : [];

@@ -110,6 +110,7 @@ router.post("/submit", async (req, res) => {
 
     const doc = await Brochure.create({
       ...v,
+      ...(eventBrochure ? { eventName: eventBrochure.eventName } : {}),
       userAgent: cleanText(req.headers["user-agent"]).slice(0, 300),
       emailStatus: recent ? "duplicate" : "sending",
     });

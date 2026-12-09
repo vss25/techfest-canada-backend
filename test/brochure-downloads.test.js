@@ -212,7 +212,7 @@ test("CSV has a BOM, a header and one line per download", () => {
   const [head, line] = csv.slice(1).split("\n");
   assert.match(head, /^Downloaded \(UTC\),First name,Last name,Email/);
   assert.match(line, /^2026-10-10 12:00:00,Alex,Chen,alex@acme.com,"Acme, Inc"/);
-  assert.match(line, /Sent \(link\),Yes,,,$/); // Event, Interested in, Event news by email: empty for the sponsorship brochure
+  assert.match(line, /Sent \(link\),Yes,,,,$/); // Event, Interested in, Event news by email, Opened from: empty for the sponsorship brochure
 });
 
 /* ---------- emails ---------- */
