@@ -61,11 +61,11 @@ export function buildOrderInvoice({ order, chargedTotalCents = null }) {
       ${discountRow("Buy more, get free (BOGO)", a.bogoDiscountCents)}
       ${discountRow("Group discount", a.groupDiscountCents)}
       ${discountRow(`Promo code${order.promoCode ? ` (${escapeHtml(order.promoCode)})` : ""}`, a.codeDiscountCents)}
-      <tr><td style="padding:6px 10px;"><strong>Total (before HST)</strong></td>
+      <tr><td style="padding:6px 10px;"><strong>Total (before tax)</strong></td>
       <td style="padding:6px 10px;text-align:right;"><strong>${money(a.totalCents, currency)}</strong></td></tr>
       ${
         chargedTotalCents != null
-          ? `<tr><td style="padding:6px 10px;">Total charged, HST included</td>
+          ? `<tr><td style="padding:6px 10px;">Total charged, tax included</td>
              <td style="padding:6px 10px;text-align:right;">${money(chargedTotalCents, currency)}</td></tr>`
           : ""
       }
@@ -92,8 +92,8 @@ export function buildOrderInvoice({ order, chargedTotalCents = null }) {
     ...(a.bogoDiscountCents > 0 ? [`BOGO savings: -${money(a.bogoDiscountCents, currency)}`] : []),
     ...(a.groupDiscountCents > 0 ? [`Group discount: -${money(a.groupDiscountCents, currency)}`] : []),
     ...(a.codeDiscountCents > 0 ? [`Promo code${order.promoCode ? ` (${order.promoCode})` : ""}: -${money(a.codeDiscountCents, currency)}`] : []),
-    `Total (before HST): ${money(a.totalCents, currency)}`,
-    ...(chargedTotalCents != null ? [`Total charged, HST included: ${money(chargedTotalCents, currency)}`] : []),
+    `Total (before tax): ${money(a.totalCents, currency)}`,
+    ...(chargedTotalCents != null ? [`Total charged, tax included: ${money(chargedTotalCents, currency)}`] : []),
     ``,
     `Passes issued:`,
     ...(order.attendees || []).map(

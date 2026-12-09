@@ -12,7 +12,8 @@ import { priceBasket } from "../services/pricingEngine.js";
 import { makeLimiter } from "../services/ticketAccess.js";
 import { resolveOrderPromo } from "../services/orderPromo.js";
 import { fulfilOrder } from "../services/orderFulfilment.js";
-import { getStripe, buildTaxConfig } from "../services/stripeCheckout.js";
+import { getStripe, buildTaxConfig, lineTaxFor, HST_PERCENT, TAX_MODE } from "../services/stripeCheckout.js";
+import { taxForEvent } from "../services/eventTax.js";
 import {
   HOLD_MINUTES,
   LIMIT_REACHED,
@@ -307,7 +308,12 @@ router.post("/multi-checkout", async (req, res) => {
     }
 
     // ---- Stripe Checkout (the payments.js shape) ----
-    const { lineItemExtras, sessionExtras } = await buildTaxConfig(stripe);
+    const { sessionExtras } = await buildTaxConfig(stripe);
+    // Dec 9 2026: taxed where the event is held (BC 5% GST, Québec GST + QST…); a multi-event pass keeps Ontario's HST.
+    const eventTax = taxForEvent(event, { hstPercent: HST_PERCENT });
+    const passTax = taxForEvent(event, { multiEvent: true, hstPercent: HST_PERCENT });
+    const lineTax = { event: await lineTaxFor(stripe, eventTax), pass: await lineTaxFor(stripe, passTax) };
+    const isMultiPass = (item) => Array.isArray(item.passCovers);   // a multi-event pass (isPass above)
     const isNativeApp = body.client === "ios" || body.client === "android";
     const firstType = typeOf.get(items[0].ticketTypeId);
 
@@ -326,10 +332,10 @@ router.post("/multi-checkout", async (req, res) => {
           // The line's total after its discounts, as a single unit —
           // BOGO/group/code savings are already in this number.
           unit_amount: item.totalCents,
-          tax_behavior: "exclusive" // HST is added on top of this amount
+          tax_behavior: "exclusive" // tax is added on top of this amount
         },
         quantity: 1,
-        ...lineItemExtras
+        ...(isMultiPass(item) ? lineTax.pass : lineTax.event)
       })),
       // A capped code holds a place while the buyer pays (payments.js).
       ...(promo?.maxUses
@@ -348,7 +354,10 @@ router.post("/multi-checkout", async (req, res) => {
         orderId: String(order._id),
         type: "multi-ticket",
         eventKey,
-        promoCode: promo ? code : ""
+        promoCode: promo ? code : "",
+        taxMode: TAX_MODE,
+        taxLabel: eventTax.label,
+        taxPercent: String(eventTax.totalPercent)
       }
     });
 

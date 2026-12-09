@@ -12,6 +12,8 @@ import Stripe from "stripe";
    TaxRate before creating one — so both flows charge tax
    the same way and share the one Stripe TaxRate object.
 
+   (Dec 9 2026: multi-attendee orders are taxed where the event is held, lineTaxFor below and
+   services/eventTax.js; what follows is the Ontario default and the single-ticket flow.)
    Every ticket is sold from Ontario, so 13% HST is added
    ON TOP of the listed price (on the discounted subtotal:
    Stripe applies discounts first, then tax).
@@ -62,6 +64,37 @@ async function getHstTaxRateId(stripe) {
   console.log("🧾 Created Stripe tax rate:", created.id, `(${HST_PERCENT}% HST)`);
   cachedTaxRateId = created.id;
   return cachedTaxRateId;
+}
+
+/* Dec 9 2026 (services/eventTax.js): a ticket is taxed where its event is held, so each part of that tax (GST, QST,
+   HST) is its own Stripe TaxRate: reused when the account already has one with the same name, percentage and
+   province, created once otherwise, and remembered for the life of the process. */
+const partRateIds = new Map();
+
+async function getPartRateId(stripe, p) {
+  // Ontario's HST is the rate every ticket has used so far: keep using that very TaxRate.
+  if (p.type === "hst" && p.state === "ON" && Number(p.percent) === HST_PERCENT) return getHstTaxRateId(stripe);
+  const key = `${p.name}|${p.percent}|${p.state}`;
+  if (partRateIds.has(key)) return partRateIds.get(key);
+  const existing = await stripe.taxRates.list({ active: true, limit: 100 });
+  const match = existing.data.find((r) => Number(r.percentage) === Number(p.percent) && r.inclusive === false
+    && (r.display_name || "").toUpperCase() === p.name && (r.state || "") === p.state);
+  const id = match ? match.id : (await stripe.taxRates.create({
+    display_name: p.name, description: `${p.name} ${p.percent}% (${p.state})`, jurisdiction: p.jurisdiction,
+    percentage: p.percent, inclusive: false, country: p.country, state: p.state, tax_type: p.type,
+  })).id;
+  if (!match) console.log("🧾 Created Stripe tax rate:", id, `(${p.name} ${p.percent}% ${p.state})`);
+  partRateIds.set(key, id);
+  return id;
+}
+
+/** What to spread into one line item for this tax (services/eventTax.js taxForEvent). Manual mode only:
+    "automatic" and "none" add nothing here (buildTaxConfig's sessionExtras still apply). */
+export async function lineTaxFor(stripe, tax) {
+  if (TAX_MODE !== "manual") return {};
+  const ids = [];
+  for (const p of tax.parts) ids.push(await getPartRateId(stripe, p));
+  return { tax_rates: ids };
 }
 
 /**
