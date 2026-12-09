@@ -1,9 +1,11 @@
 import express from "express";
+import { taxForEvent, taxNote } from "../services/eventTax.js";
+import { HST_PERCENT } from "../services/stripeCheckout.js";
 import mongoose from "mongoose";
 import EventConfig from "../models/EventConfig.js";
 import TicketType from "../models/TicketType.js";
 import { ticketTypeKey } from "../services/ticketTypeDefaults.js";
-import { MULTI_EVENT_KEY, sellsAt } from "../services/ticketSales.js";
+import { MULTI_EVENT_KEY, isPass, sellsAt } from "../services/ticketSales.js";
 import { priceBasket, cleanEventDiscount } from "../services/pricingEngine.js";
 import { resolveOrderPromo } from "../services/orderPromo.js";
 import { saleState } from "../services/saleWindow.js";
@@ -77,7 +79,8 @@ router.post("/quote", async (req, res) => {
       quantityDiscount: cleanEventDiscount(event.settings?.quantityDiscount),
       ...(invalid ? { promoInvalid: true } : {}),
       ...quote,
-      taxNote: "HST is added on top at checkout."
+      // Dec 9 2026: the tax of the province the event is held in (services/eventTax.js); a multi-event pass: Ontario's HST.
+      taxNote: taxNote(taxForEvent(event, { multiEvent: isPass(ticketType), hstPercent: HST_PERCENT }))
     });
   } catch (err) {
     console.error("POST tickets quote error:", err);

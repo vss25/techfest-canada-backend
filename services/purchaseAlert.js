@@ -161,7 +161,8 @@ export function buildPurchaseAlert({ session = {}, kind = alertKind(session), ti
   const total = money(session.amount_total, cur);
   const discount = Number(session.total_details?.amount_discount) || 0;
   const taxPct = Number(meta.taxPercent);
-  const taxLabel = String(meta.taxMode || "manual") === "manual" && taxPct > 0 ? `HST (${taxPct}%)` : "Tax";
+  // Dec 9 2026: the order says which tax it was charged (services/eventTax.js); older sessions: HST.
+  const taxLabel = String(meta.taxMode || "manual") === "manual" && taxPct > 0 ? (String(meta.taxLabel || "").slice(0, 40) || `HST (${taxPct}%)`) : "Tax";
   const status = session.payment_status === "paid" ? "Paid"
     : session.payment_status === "no_payment_required" ? (code ? "Nothing to pay: the code covered the full price" : "Nothing to pay")
     : session.payment_status === "unpaid" ? "Not confirmed yet: Stripe is still processing the payment"
