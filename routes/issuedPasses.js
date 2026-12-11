@@ -30,6 +30,27 @@ import { noteTrackedSend, passEmailPixel } from "../services/engagementStore.js"
 import { forgetPeople, mediaOfPasses, personAfterChange } from "./people.js";
 import { deskGuestChanged } from "../services/checkinDeskLog.js";
 import { autoLinkEmail } from "../services/passAutoLink.js";
+import { isEventPass, resolveEventPassType } from "../services/eventPassType.js";
+import { clearPassIndex } from "../services/rightsStore.js";
+
+/* A pass as one of an event's ticket types (Dec 10 2026, the owner: "This should depend on the type of pass issued
+   and not on staff issued or comp pass."; for sponsor staff: "we will pick from one of the pass type"). POST and
+   PATCH take { eventKey, ticketType: <the ticket type's slug> } instead of `tier`; the pass is stored with the event
+   and the slug, so its app access and reach follow the ticket type like a bought pass (services/passAccess.js).
+   With no eventKey (or TTFC 2026's) everything is as before: a 2026 tier. The pass email is still TTFC 2026's
+   (its dates, venue and sign-off are fixed in services/passEmail.js), so an event pass's email is not sent from
+   here yet (POST /:id/send answers 409); its previews still work, with `warning`. */
+const EVENT_EMAIL_NOT_READY = "This pass is for another event, and the pass email still shows TTFC 2026's dates and venue, so it can't be sent from here yet. The pass is already in the holder's app if they have an account with this email; otherwise give them the ticket ID.";
+/** Checks `value.eventKey` / `value.typeSlug` against the event's ticket types and fills `eventType` / `eventName`. → error or "". */
+async function fillEventType(value, eventKey = value.eventKey) {
+  if (!value.typeSlug || !eventKey) return "";
+  const r = await resolveEventPassType(eventKey, value.typeSlug);
+  if (!r.ok) return r.error;
+  value.eventKey = eventKey;
+  value.eventType = r.type;
+  value.eventName = r.eventName;
+  return "";
+}
 
 /* =========================================================
    Staff-issued passes, two kinds on the same routes:
@@ -89,7 +110,7 @@ const KINDS = {
   },
 };
 
-const PASS_FIELDS = "name email alsoTo ticketId ticketType promoCode details issuedPass passEmailSentAt passEmailSentTo " +
+const PASS_FIELDS = "name email alsoTo ticketId ticketType eventKey promoCode details issuedPass passEmailSentAt passEmailSentTo " +
   `passEmailSentCount passEmailRsvp ${EXTRA_SELECT} vip media claimedBy checkedIn purchaseDate createdAt`;
 const isId = (id) => /^[a-f0-9]{24}$/i.test(String(id || ""));
 
@@ -334,9 +355,12 @@ export function issuedPassRouter(kindName = "issued") {
   router.post("/preview", async (req, res) => {
     const check = validateIssuedPass(withDefaults({ name: "Jane Doe", email: "", ...req.body }), { partial: false });
     if (!check.ok) return res.status(400).json({ error: check.error });
+    const typeErr = await fillEventType(check.value);
+    if (typeErr) return res.status(400).json({ error: typeErr });
     const fake = issuedPassDoc({ ...withPassCopy(check.value, req.body), emails: [] }, { ticketId: "A1B2C3D4E5F6", promo: kind.promo });
     const { subject, html, text, defaults, includes } = await emailFor(fake, fake.issuedPass.copy, true);
     res.json({
+      ...(isEventPass(fake) ? { warning: EVENT_EMAIL_NOT_READY } : {}),
       to: check.value.emails.join(", "), cc: DEFAULT_CC(), subject, html, text, defaults, includes,
       // Each extra as this pass would have it (its marks count: Media gets all four on Automatic): the form's "Automatic (Yes)".
       extras: issuedPassRow(fake).extras,
@@ -348,6 +372,10 @@ export function issuedPassRouter(kindName = "issued") {
     const check = validateIssuedPass(withDefaults(req.body || {}));
     if (!check.ok) return res.status(400).json({ error: check.error });
     if (!check.value.emails.length) return res.status(400).json({ error: "Enter the email address the pass is for." });
+    // An event's ticket type: it must be one of that event's (services/eventPassType.js).
+    const typeErr = await fillEventType(check.value);
+    if (typeErr) return res.status(400).json({ error: typeErr });
+    if (check.value.eventType) check.value.tier = check.value.eventType.slug;   // for the audit line
     const by = String(req.user?.name || req.user?.email || "");
     let doc;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -367,11 +395,12 @@ export function issuedPassRouter(kindName = "issued") {
     // app shows the pass (services/passAutoLink.js: only when the name on the pass is theirs).
     await autoLinkEmail(doc.email, { by: req.user, trigger: "pass given" });
     forgetPeople(); // People (and the pass lists' Media marks) read it at once
+    if (check.value.eventType) clearPassIndex();   // the apps read its app access at once on this server
     // The check-in desk app has the new guest on every server instance (Give a pass at the pass desk: look them up next),
     // with their row as the directory now has it.
     await deskGuestChanged({ ticketIds: [doc.ticketId], user: req.user, person: await personAfterChange(`t-${doc.ticketId}`) });
     const wording = Object.keys(compact(check.value.copy || {}));
-    await audit(req, "create", doc.ticketId, `${check.value.tier} pass for ${check.value.name} <${check.value.emails.join(", ")}>${extrasNote}${wording.length ? `; wording: ${wording.join(", ")}` : ""}${staffNote(isManagement(req.user))}`);
+    await audit(req, "create", doc.ticketId, `${check.value.eventType ? `${check.value.eventType.name} (${check.value.eventKey}, app access ${check.value.eventType.appAccess}) ` : ""}${check.value.tier} pass for ${check.value.name} <${check.value.emails.join(", ")}>${extrasNote}${wording.length ? `; wording: ${wording.join(", ")}` : ""}${staffNote(isManagement(req.user))}`);
     res.status(201).json({ row: issuedPassRow(await tidyPassCopy(doc.toObject())) });
   });
 
@@ -380,6 +409,13 @@ export function issuedPassRouter(kindName = "issued") {
     if (!before) return res.status(404).json({ error: "Pass not found" });
     const check = validateIssuedPass(req.body || {}, { partial: true });
     if (!check.ok) return res.status(400).json({ error: check.error });
+    // Dec 10 2026: { eventKey, ticketType } makes any pass one of that event's ticket types (also a 2026 pass given
+    // before this existed); { ticketType } alone changes the type of a pass that already is one. A 2026 tier can't
+    // be put on an event's pass.
+    if (check.value.tier && isEventPass(before)) return res.status(400).json({ error: "This pass is for another event: choose one of that event's ticket types instead of a TTFC 2026 pass." });
+    if (check.value.typeSlug && !check.value.eventKey && !isEventPass(before)) return res.status(400).json({ error: "Choose the event the pass is for." });
+    const typeErr = await fillEventType(check.value, check.value.eventKey || before.eventKey);
+    if (typeErr) return res.status(400).json({ error: typeErr });
     const set = issuedPassUpdate(withPassCopy(check.value, req.body), before);
     // The pass extras: a switch set to what it already is is no change; null (automatic) takes staff's value off the pass.
     const extraChanges = [];
@@ -410,6 +446,14 @@ export function issuedPassRouter(kindName = "issued") {
       await User.updateOne({ _id: a.claimedBy, "tickets.ticketId": { $in: ids } },
         { ...(Object.keys(uSet).length ? { $set: sub(uSet) } : {}), ...(Object.keys(uUnset).length ? { $unset: sub(uUnset) } : {}) }).catch(() => {});
     }
+    if (check.value.eventType) {
+      // The copy on the account that claimed it says the same pass and event; the apps read the new access at once.
+      if (a.claimedBy) {
+        const ids = [...new Set([a.ticketId, normalizeTicketId(a.ticketId), normalizeTicketId(a.ticketId).toUpperCase()])];
+        await User.updateOne({ _id: a.claimedBy, "tickets.ticketId": { $in: ids } }, { $set: { "tickets.$.type": a.ticketType, "tickets.$.eventKey": a.eventKey } }).catch(() => {});
+      }
+      clearPassIndex();
+    }
     const wording = set["issuedPass.copy"] ? changedFields(before.issuedPass?.copy, set["issuedPass.copy"]) : [];
     const rowBefore = issuedPassRow(before).extras;
     const rowAfter = issuedPassRow(a).extras;
@@ -435,6 +479,7 @@ export function issuedPassRouter(kindName = "issued") {
     const to = opts.to || passRecipients(a);
     const { subject, html, text, defaults, includes } = await emailFor(a, opts.copy, true);
     res.json({
+      ...(isEventPass(a) ? { warning: EVENT_EMAIL_NOT_READY } : {}),
       to: to.join(", "), toList: to, cc: opts.cc.filter((e) => !to.includes(e)), subject, html, text, defaults, includes,
       attachments: kind.manual ? [{ filename: manualFileName(exhibitorBooth(a).company) }] : [],
     });
@@ -454,6 +499,8 @@ export function issuedPassRouter(kindName = "issued") {
   router.post("/:id/send", managementOrSingle(staffSends), async (req, res) => {
     const a = await find(req.params.id);
     if (!a) return res.status(404).json({ error: "Pass not found" });
+    // An event's ticket type (Dec 10 2026): the email's frame is TTFC 2026's, so it isn't sent rather than sent wrong.
+    if (isEventPass(a)) return res.status(409).json({ code: "event_email_not_ready", error: EVENT_EMAIL_NOT_READY });
     const opts = sendOptions(req.body || {}, a);
     if (!opts.ok) return res.status(400).json({ error: opts.error });
     const to = opts.to || passRecipients(a);

@@ -1,4 +1,4 @@
-import { applyPassAccess, passLevelOf, PASS_ERRORS } from "./passAccess.js";
+import { applyPassAccess, attendeeOnly, passSummary, PASS_ERRORS, NO_PASS_ERRORS } from "./passAccess.js";
 import {
   PERSON_TYPES, isStaff, typeInfo, publicTypes, cleanTypes, storedTypes, autoTypes, holdsPass, legacyVip,
 } from "./teamRoles.js";
@@ -138,13 +138,26 @@ export function effectiveRights(types, matrix = DEFAULT_MATRIX, person = null, f
 export function personAccess(user, ctx = {}) {
   const info = typeInfo(user, ctx.exhibitors || null);
   // App access by pass (Dec 6 2026, services/passAccess.js): "view" | "full" | null (not decided by passes).
-  const passAccess = passLevelOf(user, ctx.passes || null);
+  // Dec 10 2026 (the owner: an account with no pass "should get a sneak peak into everything just to be enticed
+  // enough"): an attendee-only account with no pass is "view" too, with hasPass false. People of another type
+  // (staff, speakers, exhibitors, volunteers, vendors, media) with no pass stay null: passes decide nothing for them.
+  const pass = passSummary(user, ctx.passes || null);
+  const only = attendeeOnly(info.types);
+  const passAccess = !pass ? null : pass.level === "none" ? (only ? "view" : null) : pass.level;
   return {
     ...info,
     // What other people see: their badge types (never rights; never VIP since Oct 21 2026).
     publicTypes: publicTypes(info.types),
-    rights: applyPassAccess(effectiveRights(info.types, ctx.matrix, user, ctx.flags), info.types, passAccess),
+    rights: applyPassAccess(effectiveRights(info.types, ctx.matrix, user, ctx.flags), info.types, pass?.level ?? null),
     passAccess,
+    // Do they hold a pass that counts (null: not known, the pass index couldn't be read)?
+    hasPass: pass ? pass.hasPass : null,
+    // Event reach (Dec 10 2026, the owner: "depends on the type of pass. apex folks can do that."): "event" = may start
+    // a chat or a request with people at their own events only, "all" = with anyone. null = not limited by a pass
+    // (not attendee-only, or no full-access pass: nothing to limit).
+    passReach: only && pass?.level === "full" ? pass.reach : null,
+    // For canReach (services/passAccess.js).
+    pass,
   };
 }
 
@@ -181,6 +194,8 @@ const FLAG_ERRORS = {
 
 /** The 403 line for a missing right (a global switch that's off gets its own line). */
 export function rightError(right, flags = {}, passAccess = null) {
+  // "none": an account with no pass (Dec 10 2026) gets its own sentence.
+  if (passAccess === "none" && NO_PASS_ERRORS[right]) return NO_PASS_ERRORS[right];
   if (passAccess === "view" && PASS_ERRORS[right]) return PASS_ERRORS[right];
   if (right === "post" && flags?.allowPosts === false) return FLAG_ERRORS.post;
   if (right === "createGroups" && flags?.allowGroups === false) return FLAG_ERRORS.createGroups;

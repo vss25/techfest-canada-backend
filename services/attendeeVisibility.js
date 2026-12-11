@@ -85,7 +85,8 @@ export const ticketEventKey = (ticket) =>
 /** The events an account holds passes for, from the passes stored on the account itself. */
 export function accountEventKeys(user) {
   const keys = new Set();
-  for (const t of Array.isArray(user?.tickets) ? user.tickets : []) keys.add(ticketEventKey(t));
+  // A refunded ticket (Dec 10 2026, services/refunds.js) counts for nothing.
+  for (const t of Array.isArray(user?.tickets) ? user.tickets : []) if (!t?.refundedAt) keys.add(ticketEventKey(t));
   return keys;
 }
 
@@ -100,8 +101,16 @@ export async function viewerEventKeys(user) {
   const clauses = [{ claimedBy: user._id }];
   const email = String(user.email || "").trim().toLowerCase();
   if (email) clauses.push({ email });
-  const rows = await Attendee.find({ $or: clauses }).distinct("eventKey");
-  for (const k of rows) keys.add(typeof k === "string" && k ? k : DEFAULT_EVENT_KEY);
+  // Refunded passes (Dec 10 2026) are left out, here and as the copy on the account's tickets.
+  const rows = await Attendee.find({ $or: clauses }).select("eventKey ticketId refundedAt").lean();
+  const refunded = new Set(rows.filter((r) => r.refundedAt).map((r) => String(r.ticketId)));
+  if (refunded.size) {
+    keys.clear();
+    for (const t of Array.isArray(user?.tickets) ? user.tickets : []) {
+      if (!t?.refundedAt && !refunded.has(String(t?.ticketId))) keys.add(ticketEventKey(t));
+    }
+  }
+  for (const r of rows) if (!r.refundedAt) keys.add(typeof r.eventKey === "string" && r.eventKey ? r.eventKey : DEFAULT_EVENT_KEY);
   return keys;
 }
 
@@ -120,7 +129,7 @@ export async function visibilityPolicy(eventKey) {
 /**
  * The answer for one viewer looking at one event:
  *   { eventKey, policy, staff, relationship, audiencePass, visibleMode }
- * relationship: "staff" | "own-event" | "shared" | "all-events" | "public" | "none"
+ * relationship: "staff" | "own-event" | "shared" | "all-events" | "sneak-peek" (no pass, Dec 10 2026) | "public" | "none"
  * visibleMode folds the audience in: a viewer the audience shuts out gets
  * "hidden" whatever the stored mode says.
  */
@@ -164,6 +173,13 @@ export async function resolveVisibility({ user = null, targetEventKey } = {}) {
   } else if (mine.size) {
     relationship = "all-events";
     audiencePass = policy.audience === "all-events" || policy.audience === "public";
+  } else if (policy.audience === "all-events") {
+    // Dec 10 2026, the owner, about an account with no pass: "they should get a sneak peak into everything just to
+    // be enticed enough". A signed-in account with no pass sees what a view-only pass for another event sees (an
+    // event open to "all-events"), nothing more: never an "own-event" or shared list, and the event's mode still
+    // decides how much (count / names / profiles). It used to be shut out of every event but the 2026 one.
+    relationship = "sneak-peek";
+    audiencePass = true;
   } else if (policy.audience === "public") {
     relationship = "public";
     audiencePass = true;
@@ -181,14 +197,15 @@ export const canSeePeople = (vis) => vis.visibleMode === "names" || vis.visibleM
  * default event only — which is where they show today.
  */
 export function userBelongsToEvent(user, eventKey) {
-  const tickets = Array.isArray(user?.tickets) ? user.tickets : [];
+  // Refunded tickets (Dec 10 2026) count for nothing: with none left they're an account with no pass.
+  const tickets = (Array.isArray(user?.tickets) ? user.tickets : []).filter((t) => !t?.refundedAt);
   if (!tickets.length) return eventKey === DEFAULT_EVENT_KEY;
   return tickets.some((t) => ticketEventKey(t) === eventKey);
 }
 
 /** Does this guest pass belong to the event? */
 export const guestBelongsToEvent = (guest, eventKey) =>
-  (typeof guest?.eventKey === "string" && guest.eventKey ? guest.eventKey : DEFAULT_EVENT_KEY) === eventKey;
+  !guest?.refundedAt && (typeof guest?.eventKey === "string" && guest.eventKey ? guest.eventKey : DEFAULT_EVENT_KEY) === eventKey;
 
 /**
  * The people an event's directory must leave out whatever the mode says:

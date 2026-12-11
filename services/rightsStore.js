@@ -63,9 +63,12 @@ export async function loadPassIndex() {
   if (passCache.index && Date.now() - passCache.at < PASS_TTL) return passCache.index;
   try {
     const [types, passes] = await Promise.all([
-      TicketType.find({}, { eventKey: 1, slug: 1, appAccess: 1 }).lean(),
-      Attendee.find({ $or: [{ eventKey: { $ne: OLD_EVENT } }, { claimedBy: { $exists: true, $ne: null } }] })
-        .select("claimedBy ticketId ticketType eventKey").lean(),
+      TicketType.find({}, { eventKey: 1, slug: 1, appAccess: 1, appReach: 1 }).lean(),
+      // Dec 10 2026: refunded passes too (they must count for nothing, also as the copy on an account's tickets),
+      // and the email, so a pass not linked yet counts for the account with that email. Unclaimed 2026 passes
+      // are still left out: a 2026 pass and no pass are both view-only.
+      Attendee.find({ $or: [{ eventKey: { $ne: OLD_EVENT } }, { claimedBy: { $exists: true, $ne: null } }, { refundedAt: { $exists: true, $ne: null } }] })
+        .select("claimedBy ticketId ticketType eventKey email refundedAt hiddenByStaff syncDuplicate").lean(),
     ]);
     passCache = { at: Date.now(), index: buildPassIndex(types, passes) };
   } catch (err) {
@@ -88,4 +91,5 @@ export async function accessOf(user, ctx = null) {
 }
 
 /** Fields of User that rights checks read (select these when loading someone to check). */
-export const RIGHTS_SELECT = "name role tickets types typesOff vip messagesOff requestsOff banned";
+// `email` since Dec 10 2026: a pass not linked yet counts for the account with its email (services/passAccess.js).
+export const RIGHTS_SELECT = "name email role tickets types typesOff vip messagesOff requestsOff banned";

@@ -124,6 +124,11 @@ router.post("/scan", requireCheckIn, async (req, res) => {
       ticketId = ticket.ticketId;
       // The guest record of a claimed ticket (its marks and staff's switches), when there is one.
       const attendee = await Attendee.findOne({ ticketId }).lean();
+      // Dec 10 2026 (the owner: a refund must remove access): a refunded pass (services/refunds.js) doesn't get in.
+      // Answered in the shape of an unknown ticket, which every scanner already shows, with its own line.
+      if (ticket.refundedAt || attendee?.refundedAt) {
+        return res.status(404).json({ status: "invalid", code: "refunded", message: "This ticket was refunded", error: "This ticket was refunded", ...via });
+      }
       const holder = typeof user.toObject === "function" ? user.toObject() : user;
       const card = await cardFor({
         ticketId, account: holder, ticket: holder.tickets.find((t) => t.ticketId === ticketId), attendee, fallbackName: user.name,
@@ -178,6 +183,10 @@ router.post("/scan", requireCheckIn, async (req, res) => {
       });
     }
     ticketId = attendee.ticketId;
+    // A refunded pass doesn't get in (Dec 10 2026; see above).
+    if (attendee.refundedAt) {
+      return res.status(404).json({ status: "invalid", code: "refunded", message: "This ticket was refunded", error: "This ticket was refunded", ...via });
+    }
 
     const card = await cardFor({ ticketId, attendee: attendee.toObject(), fallbackName: attendee.name });
 

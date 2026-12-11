@@ -120,8 +120,10 @@ before(async () => {
     mk("sam", { name: "Sam Staff", email: "sam.staff@example.com", role: "admin", staffRole: "staff", ...onApp }),
     mk("ian", { name: "Ian Incoming", email: "ian.incoming@example.com", tickets: [ticket("inc500000018")], ...onApp }),
     mk("mo", { name: "Mo Upper", email: "mo.upper@example.com", tickets: [ticket("UPP500000019")], ...onApp }),
-    mk("rl1", { name: "Rae Limit", email: "rae.limit@example.com", ...onApp }),
-    mk("rl4", { name: "Ros Limit", email: "ros.limit@example.com", ...onApp }),
+    // Dec 10 2026 (the owner: an account with no pass gets "a sneak peak", so it can't share contact details or
+    // scan a pass any more): these two scanners now hold a full-access 2027 pass. They had no pass before.
+    mk("rl1", { name: "Rae Limit", email: "rae.limit@example.com", tickets: [ticket("rl1500000031", "full-pass", { eventKey: "ttfc-2027-test-event" })], ...onApp }),
+    mk("rl4", { name: "Ros Limit", email: "ros.limit@example.com", tickets: [ticket("rl4500000034", "full-pass", { eventKey: "ttfc-2027-test-event" })], ...onApp }),
   ]);
   await M.Attendee.create([
     { name: "Cleo Claimed", email: "cleo.work@example.com", ticketId: "clm500000003", ticketType: "connect", claimedBy: U.cleo._id },

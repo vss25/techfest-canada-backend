@@ -79,5 +79,7 @@ export function sessionRefunded(sessionId, rows) {
     or its pass record), a Stripe-sync duplicate, or its payment fully refunded. */
 export function passIsOut({ ticket = null, attendee = null, stripeRows = null } = {}) {
   if (ticket?.hiddenByStaff || attendee?.hiddenByStaff || attendee?.syncDuplicate) return true;
+  // Marked refunded by the Stripe webhook (Dec 10 2026, services/refunds.js).
+  if (ticket?.refundedAt || attendee?.refundedAt) return true;
   return sessionRefunded(ticket?.stripeSessionId, stripeRows) || sessionRefunded(attendee?.stripeSessionId, stripeRows);
 }

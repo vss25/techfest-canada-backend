@@ -29,6 +29,17 @@ const claimLimiter = makeLimiter({ max: 8, windowMs: 15 * 60 * 1000 }); // per a
 // draws on the same budget.
 const APP_TOKEN_TTL = "30d";
 const NO_MATCH = "That ticket ID and last name don't match a TTFC ticket.";
+// Dec 10 2026 (the owner: a refund must remove access): a refunded pass (services/refunds.js) signs nobody in and
+// can't be linked. Said only after the last name matched, like the other answers about a real ticket.
+const REFUNDED = "This ticket was refunded, so it can't be used. Contact enquire@thetechfestival.com if that's a mistake.";
+const isRefunded = (found) => !!(found?.ticket?.refundedAt || found?.attendee?.refundedAt);
+/** A ticket on an account whose pass record was refunded (the copy on the account may be older than the refund). */
+async function refundedOnRecord(found) {
+  if (isRefunded(found)) return true;
+  if (found?.kind !== "user") return false;
+  const record = await Attendee.findOne({ ticketId: found.ticketId }).select("refundedAt").lean();
+  return !!record?.refundedAt;
+}
 
 /** 30-day app JWT. `via`: how they signed in ("email" | "ticket"; none = password),
     see services/signInMethod.js. The admin panel only takes password tokens. */
@@ -71,6 +82,8 @@ function ticketFromAttendee(a) {
   return {
     ticketId: a.ticketId,
     type: a.ticketType,
+    // The pass's event goes with it (Dec 10 2026; see services/passAutoLink.js ticketFromPass).
+    ...(a.eventKey ? { eventKey: a.eventKey } : {}),
     purchaseDate: a.purchaseDate || new Date(),
     checkedIn: !!a.checkedIn,
     checkedInAt: a.checkedInAt,
@@ -114,6 +127,7 @@ router.post("/ticket-login", async (req, res) => {
     if (found.kind === "user") {
       // The name on the ticket itself also counts, so changing your profile name can't lock you out.
       if (!(await ticketNameMatches(found, lastName))) return res.status(401).json({ error: NO_MATCH });
+      if (await refundedOnRecord(found)) return res.status(403).json({ code: "refunded", error: REFUNDED });
       // Staff accounts reach the admin panel and volunteers can check tickets in: a ticket ID
       // never opens them. They sign in with an emailed code or their password.
       if (canUseStaffSignIn(found.owner)) return res.status(400).json({ error: teamPasswordOnly(found.owner) });
@@ -123,6 +137,7 @@ router.post("/ticket-login", async (req, res) => {
 
     const a = found.attendee;
     if (!lastNameMatches(a.name, lastName)) return res.status(401).json({ error: NO_MATCH });
+    if (a.refundedAt) return res.status(403).json({ code: "refunded", error: REFUNDED });
 
     // Guest purchase → the account for that email (create one if needed).
     let user = a.claimedBy ? await User.findById(a.claimedBy) : null;
@@ -172,6 +187,7 @@ router.post("/claim-ticket", async (req, res) => {
       if (!lastNameMatches(found.owner.name, lastName) && !lastNameMatches(original?.name, lastName)) {
         return res.status(404).json({ error: NO_MATCH });
       }
+      if (await refundedOnRecord(found)) return res.status(403).json({ code: "refunded", error: REFUNDED });
       // Only move tickets off auto-created ticket accounts, never off a real account.
       if (found.owner.provider !== "ticket" || found.owner.password) {
         return res.status(409).json({ error: "This ticket is already linked to another TTFC account. Contact enquire@thetechfestival.com to move it." });
@@ -179,7 +195,7 @@ router.post("/claim-ticket", async (req, res) => {
       const t = found.ticket.toObject ? found.ticket.toObject() : found.ticket;
       found.owner.tickets = found.owner.tickets.filter((x) => x.ticketId !== found.ticketId);
       await found.owner.save();
-      me.tickets.push({ ticketId: t.ticketId, type: t.type, purchaseDate: t.purchaseDate, checkedIn: t.checkedIn, checkedInAt: t.checkedInAt });
+      me.tickets.push({ ticketId: t.ticketId, type: t.type, ...(t.eventKey ? { eventKey: t.eventKey } : {}), purchaseDate: t.purchaseDate, checkedIn: t.checkedIn, checkedInAt: t.checkedInAt });
       await me.save();
       await Attendee.updateOne({ ticketId: found.ticketId }, { $set: { claimedBy: me._id } });
       return res.json({ user: await User.findById(me._id).select("-password") });
@@ -187,6 +203,7 @@ router.post("/claim-ticket", async (req, res) => {
 
     const a = found.attendee;
     if (!lastNameMatches(a.name, lastName)) return res.status(404).json({ error: NO_MATCH });
+    if (a.refundedAt) return res.status(403).json({ code: "refunded", error: REFUNDED });
     if (a.claimedBy && String(a.claimedBy) !== String(me._id)) {
       const holder = await User.findById(a.claimedBy);
       if (holder && (holder.provider !== "ticket" || holder.password)) {

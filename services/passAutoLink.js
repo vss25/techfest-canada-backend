@@ -78,7 +78,8 @@ export function planPassLinks({ account, passes = [], heldElsewhere = new Set(),
     if (a.hiddenByStaff) why = "hidden";
     else if (a.syncDuplicate) why = "duplicate";
     else if (isBooth(a.ticketId)) why = "booth";
-    else if (sessionRefunded(a.stripeSessionId, stripeRows)) why = "refunded";
+    // Marked by the Stripe webhook (Dec 10 2026, services/refunds.js), or seen in this server's Stripe cache.
+    else if (a.refundedAt || sessionRefunded(a.stripeSessionId, stripeRows)) why = "refunded";
     else if (a.claimedBy && !claimedByMe) why = "claimed_by_other";
     else if (heldElsewhere.has(norm)) why = "on_other_account";
     // The name on the pass must be theirs (a pass claimed by them is theirs already).
@@ -94,6 +95,9 @@ export function ticketFromPass(a) {
   return {
     ticketId: a.ticketId,
     type: a.ticketType,
+    // The pass's event goes with it (Dec 10 2026): a linked 2027 pass used to land on the account as a 2026 ticket
+    // (the schema default), which the directory's membership and the event-reach rule read.
+    ...(a.eventKey ? { eventKey: a.eventKey } : {}),
     purchaseDate: a.purchaseDate || new Date(),
     checkedIn: !!a.checkedIn,
     checkedInAt: a.checkedInAt,
@@ -101,7 +105,7 @@ export function ticketFromPass(a) {
   };
 }
 
-const PASS_SELECT = "name email ticketId ticketType purchaseDate checkedIn checkedInAt details hiddenByStaff syncDuplicate stripeSessionId claimedBy";
+const PASS_SELECT = "name email ticketId ticketType eventKey purchaseDate checkedIn checkedInAt details hiddenByStaff syncDuplicate stripeSessionId claimedBy refundedAt";
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /* After links: the people directory and the desks (routes/people.js sets it: forgetPeople + deskGuestChanged). */

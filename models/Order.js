@@ -96,13 +96,22 @@ const orderSchema = new mongoose.Schema(
       index: true,
       sparse: true
     },
+    // "refunded" (Dec 10 2026, the owner: "enable it"): Stripe refunded the whole payment (services/refunds.js);
+    // its passes are marked Attendee.refundedAt and count for nothing.
     status: {
       type: String,
-      enum: ["pending", "paid", "fulfilled", "failed"],
+      enum: ["pending", "paid", "fulfilled", "failed", "refunded"],
       default: "pending",
       index: true
     },
-    fulfilledAt: { type: Date }
+    fulfilledAt: { type: Date },
+    // The Stripe PaymentIntent that paid it (saved at fulfilment from Dec 10 2026), so a refund finds the order
+    // without asking Stripe.
+    stripePaymentIntentId: { type: String, index: true, sparse: true },
+    refundedAt: { type: Date },
+    // What Stripe has refunded so far, in cents (tax included, as Stripe counts it). A partial refund is noted
+    // here and removes no access.
+    refundedCents: { type: Number }
   },
   {
     timestamps: true

@@ -1,4 +1,4 @@
-import { PASS_ERRORS } from "../services/passAccess.js";
+import { PASS_ERRORS, NO_PASS_ERRORS, REACH_ERRORS, canReach } from "../services/passAccess.js";
 import express from "express";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
@@ -85,6 +85,12 @@ async function requireUser(req, res, next) {
     req.types = acc.types;
     req.rights = acc.rights;
     req.passAccess = acc.passAccess;
+    // Dec 10 2026: "none" = view-only because they hold no pass (its own refusal sentence); the pass summary and
+    // reach ("event" | "all" | null) for the event-reach rule (services/passAccess.js canReach).
+    req.passLevel = acc.passAccess === "view" && acc.hasPass === false ? "none" : acc.passAccess;
+    req.passReach = acc.passReach;
+    req.pass = acc.pass;
+    req.hasPass = acc.hasPass;
     // Hide from app (services/appHide.js): req.appHidden = they're hidden, so what they do reaches nobody (they
     // can't tell); req.shadow = the hidden people they don't see (none for staff and moderators); req.unseen =
     // blocks + shadow, for every read of other people and their things.
@@ -114,8 +120,25 @@ async function postView(req, post) {
 
 /** 403 with a readable line unless the signed-in person has `right`. */
 // A view-only pass (services/passAccess.js) gets its own sentence.
-const shareOffError = (req) => (req.passAccess === "view" ? PASS_ERRORS.shareContact : SHARE_OFF_ERROR);
-const needRight = (right) => (req, res, next) => (req.rights[right] ? next() : res.status(403).json({ error: rightError(right, req.ctx.flags, req.passAccess) }));
+const shareOffError = (req) => (req.passLevel === "none" ? NO_PASS_ERRORS.shareContact : req.passAccess === "view" ? PASS_ERRORS.shareContact : SHARE_OFF_ERROR);
+const needRight = (right) => (req, res, next) => (req.rights[right] ? next() : res.status(403).json({ error: rightError(right, req.ctx.flags, req.passLevel) }));
+
+/* Event reach (Dec 10 2026, the owner: "depends on the type of pass. apex folks can do that."). Someone whose passes
+   give full app access but none has reach "all" (TicketType.appReach) may START a message or a connection request
+   only with: people holding a pass for one of their own events, people who aren't attendee-only (speakers,
+   exhibitors, staff, media, volunteers, vendors), people they're connected with, and people who wrote to them first.
+   → true when `target` (a User with RIGHTS_SELECT) is in reach. Staff, speakers and the other types are never limited;
+   2026 passes and accounts with no pass are view-only, so they never get this far. */
+async function inReach(req, target) {
+  if (req.passReach !== "event") return true;
+  const them = personAccess(target, req.ctx);
+  if (canReach({ types: req.types, pass: req.pass }, { types: them.types, pass: them.pass })) return true;
+  const [connected, theyWroteFirst] = await Promise.all([
+    SocialConnection.exists({ status: "accepted", $or: [{ fromUserId: req.user._id, toUserId: target._id }, { fromUserId: target._id, toUserId: req.user._id }] }),
+    SocialMessage.exists({ fromUserId: target._id, toUserId: req.user._id, status: "approved" }),
+  ]);
+  return !!connected || !!theyWroteFirst;
+}
 
 /** "approved" or "held" after moderation; never throws. */
 async function statusFor(text, userId, context) {
@@ -143,6 +166,11 @@ router.get("/me", async (req, res) => {
     types: req.types, rights: req.rights,
     // "view" | "full" | null: what their 2027 pass allows in the app (services/passAccess.js).
     passAccess: req.passAccess || null,
+    // Dec 10 2026. hasPass: false = no pass that counts (passAccess is then "view": a sneak peek), null = not known.
+    // passReach: "event" = may start chats and requests with people at their own events only, "all" = with anyone,
+    // null = not limited by a pass (staff, speakers and the other types; or view-only, where there's nothing to limit).
+    hasPass: req.hasPass,
+    passReach: req.passReach || null,
     contactCard: contactCardDTO(req.user, req.rights),
   });
 });
@@ -214,9 +242,11 @@ router.get("/users", async (req, res) => {
   }
   // Membership in the target event: a pass for it, or (the default event only)
   // a pass from before the event spine, or no pass at all — as in the directory.
+  // Dec 10 2026: a refunded ticket (tickets.refundedAt, services/refunds.js) makes nobody a member.
+  const live = { refundedAt: null };
   const membership = vis.eventKey === DEFAULT_EVENT_KEY
-    ? { $or: [{ "tickets.eventKey": vis.eventKey }, { "tickets.eventKey": { $exists: false } }, { "tickets.0": { $exists: false } }] }
-    : { "tickets.eventKey": vis.eventKey };
+    ? { $or: [{ tickets: { $elemMatch: { eventKey: vis.eventKey, ...live } } }, { tickets: { $elemMatch: { eventKey: { $exists: false }, ...live } } }, { tickets: { $not: { $elemMatch: live } } }] }
+    : { tickets: { $elemMatch: { eventKey: vis.eventKey, ...live } } };
   filter.$and = [...(filter.$and || []), membership];
   let users = (await User.find(filter).select(CARD_SELECT).limit(60).lean()).filter((u) => !req.unseen.has(String(u._id)));
   // A pass flagged directoryHidden keeps its holder out, whatever the mode.
@@ -642,10 +672,12 @@ router.post("/connections/request", async (req, res) => {
   }
   // New requests need the sender's sendRequests and the target's receiveRequests (types + staff switch,
   // e.g. VIPs; staff and moderators may still ask). Rows above (theirs included) still work.
-  if (!req.rights.sendRequests) return res.status(403).json({ error: rightError("sendRequests", req.ctx.flags, req.passAccess) });
+  if (!req.rights.sendRequests) return res.status(403).json({ error: rightError("sendRequests", req.ctx.flags, req.passLevel) });
   if (!canRequest({ sender: req.user, target, senderRights: req.rights, targetRights: rightsFor(target, req.ctx) })) {
     return res.status(403).json({ error: requestsOffError(target) });
   }
+  // Event reach (Dec 10 2026): a pass without all-events reach asks people at its own events only (see inReach).
+  if (!(await inReach(req, target))) return res.status(403).json({ code: "out_of_reach", error: REACH_ERRORS.sendRequests });
   const c = new SocialConnection({ fromUserId: req.user._id, toUserId, note: trimBody(req.body?.note, 300) });
   if (share) setShare(c, req.user._id, share);
   await c.save();
@@ -861,7 +893,7 @@ router.get("/messages/:userId", async (req, res) => {
 router.post("/messages/:userId", async (req, res) => {
   const body = trimBody(req.body?.body, 2000);
   if (!body) return res.status(400).json({ error: "body required" });
-  if (!req.rights.sendMessages) return res.status(403).json({ error: rightError("sendMessages", req.ctx.flags, req.passAccess) });
+  if (!req.rights.sendMessages) return res.status(403).json({ error: rightError("sendMessages", req.ctx.flags, req.passLevel) });
   const to = await User.findById(req.params.userId).select(`_id ${RIGHTS_SELECT}`);
   if (!to || isShadowed(req, to._id)) return res.status(404).json({ error: "User not found" });
   if (req.blocked.has(String(to._id))) return res.status(403).json({ error: "You can't message this person." });
@@ -877,6 +909,10 @@ router.post("/messages/:userId", async (req, res) => {
       return res.status(403).json({ error: messagesOffError(to) });
     }
   }
+  // Event reach (Dec 10 2026): a pass without all-events reach writes to people at its own events, people who aren't
+  // attendee-only, its connections and people who wrote first (see inReach). After the checks above, so a blocked or
+  // switched-off person answers as before.
+  if (!(await inReach(req, to))) return res.status(403).json({ code: "out_of_reach", error: REACH_ERRORS.sendMessages });
   const status = await statusFor(body, req.user._id, "message");
   const m = await SocialMessage.create({
     threadKey: threadKey(req.user._id, to._id), fromUserId: req.user._id, toUserId: to._id, body, status,

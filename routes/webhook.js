@@ -18,6 +18,7 @@ import { isSpeakerPass, typeInfo } from "../services/teamRoles.js";
 import { loadExhibitors } from "../services/exhibitorCache.js";
 import CampaignSend from "../models/CampaignSend.js";
 import { makePurchaseAlerter, alertStore, lazyResend } from "../services/purchaseAlert.js";
+import { refundFromCharge, setRefundSessionLookup } from "../services/refunds.js";
 
 /** The buyer's person types and VIP flag as the apps see them (a pass marked VIP or Media counts), for the
     pass extras on a new or upgraded pass (services/passExtras.js: the CxO Breakfasts for speakers and VIPs, all four for Media). */
@@ -63,6 +64,13 @@ export async function claimBoothSession(session, model = CampaignSend) {
   }
 }
 
+// Refunds (Dec 10 2026, services/refunds.js): the Checkout Session a refunded PaymentIntent paid, for orders and
+// tickets from before the order kept its PaymentIntent. One read from Stripe, only when a refund arrives.
+setRefundSessionLookup(async (paymentIntent) => {
+  const list = await stripe.checkout.sessions.list({ payment_intent: paymentIntent, limit: 1 });
+  return list?.data?.[0] || null;
+});
+
 // ⚠️ raw body required for Stripe - handle both Buffer and string
 router.post("/stripe", async (req, res) => {
 
@@ -83,6 +91,24 @@ router.post("/stripe", async (req, res) => {
   } catch (err) {
     console.error("❌ Webhook signature failed:", err.message);
     return res.status(400).send(`Webhook Error: ${err.message}`);
+  }
+
+  // ====================================================
+  // REFUND (Dec 10 2026, the owner: "enable it")
+  // ====================================================
+  // `charge.refunded` arrives for every refund of a charge, with the running total. A full refund marks the order
+  // and its passes refunded (they count for nothing from then on); a partial one is noted and removes nothing
+  // (services/refunds.js). The event must be switched on for this endpoint in the Stripe dashboard. Same
+  // signature check as every other event (above). A failure answers 500 so Stripe delivers it again (safe to repeat).
+  if (event.type === "charge.refunded") {
+    try {
+      const r = await refundFromCharge(event.data.object);
+      if (r.matched) console.log(r.full ? "↩️  Refund: order / passes marked refunded" : "↩️  Partial refund noted (no pass removed)", r.orderId || "");
+      return res.json({ received: true });
+    } catch (err) {
+      console.error("❌ Refund handling failed:", err);
+      return res.status(500).json({ retry: true });
+    }
   }
 
   // ====================================================

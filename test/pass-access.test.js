@@ -30,7 +30,10 @@ test("each pass's level: view, full, best of several, the default Briefing copy,
   assert.equal(passLevelOf(u("u-both"), index), "full", "one full pass makes them full");
   assert.equal(passLevelOf(u("u-combo"), index), "full");
   assert.equal(passLevelOf(u("u-connect"), index), "view", "from the default Briefing tickets");
-  assert.equal(passLevelOf(u("u-nobody"), index), null, "no pass: not decided by passes");
+  // Dec 10 2026 (the owner: "they should get a sneak peak into everything"): no pass is its own level, treated like
+  // view for attendee-only people. It was null ("not decided by passes") until then.
+  assert.equal(passLevelOf(u("u-nobody"), index), "none", "no pass: a sneak peek");
+  assert.equal(passLevelOf(u("u-nobody"), null), null, "no index: not decided by passes");
   assert.equal(passLevelOf(u("u-x", [{ ticketId: "t9", eventKey: "ttfc-2027-vancouver-briefing", type: "influence-pass" }]), index), "full", "unset = full");
   assert.equal(passLevelOf(u("u-y", [{ ticketId: "zz", eventKey: "ttfc-2027-toronto-main", type: "unknown-slug" }]), index), "full", "unknown ticket = full");
 });
@@ -66,6 +69,7 @@ test("personAccess carries it, and the refusal says why", () => {
   const staff = personAccess({ ...u("u-power", []), role: "admin" }, { passes: index });
   assert.equal(staff.rights.sendMessages, true, "staff keep theirs");
   assert.match(rightError("sendMessages", {}, "view"), /full app access/);
+  assert.doesNotMatch(rightError("sendMessages", {}, "view"), /Apex/, "Dec 10 2026: a 2026 Apex Pass is view-only, so it isn't named");
   assert.equal(rightError("sendMessages", {}, null), "Your account can't send messages in the app.");
   assert.equal(personAccess(u("u-power", []), {}).rights.sendMessages, true, "no index loaded: unchanged");
 });
