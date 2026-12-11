@@ -40,7 +40,7 @@ export async function accountForPass(attendee, { select = HOLDER_SELECT } = {}) 
 // Connect by pass: what the route needs of the account (whether they're on the app, banned) and of the pass record
 // (hidden from staff lists, a sync copy, its Stripe session for refunds, the name on it, its email for "hidden").
 const CONNECT_HOLDER_SELECT = "name email tickets banned lastActiveAt appOnboarded";
-const PASS_SELECT = "name email ticketId ticketType claimedBy hiddenByStaff syncDuplicate stripeSessionId details.firstName details.lastName";
+const PASS_SELECT = "name email ticketId ticketType claimedBy hiddenByStaff syncDuplicate stripeSessionId refundedAt details.firstName details.lastName";
 
 /**
  * The person holding the pass in a scanned entry QR, for connect by pass. `raw`: any form of the door QR

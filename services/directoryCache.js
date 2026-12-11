@@ -63,7 +63,8 @@ const rows = makeDirectoryCache({
     const [users, guests] = await Promise.all([
       User.find({ $or: [{ "tickets.0": { $exists: true } }, { appOnboarded: true }, { lastActiveAt: { $exists: true } }] })
         .select(USER_SELECT).lean(),
-      Attendee.find({ claimedBy: { $exists: false }, directoryHidden: { $ne: true } })
+      // Dec 10 2026: a refunded pass (services/refunds.js) isn't in anyone's directory.
+      Attendee.find({ claimedBy: { $exists: false }, directoryHidden: { $ne: true }, refundedAt: null })
         .select(`name email ticketId ticketType purchaseDate promoCode exhibitor vip issuedPass.booth eventKey ${GUEST_DETAILS_SELECT}`).lean(),
     ]);
     return { users, guests };

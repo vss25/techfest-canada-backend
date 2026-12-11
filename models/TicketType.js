@@ -54,6 +54,14 @@ const ticketTypeSchema = new mongoose.Schema(
       enum: ["full", "view"],
       default: "full"
     },
+    // Who a full-access pass may START a message or a connection request with (Dec 10 2026, the owner: "depends on
+    // the type of pass. apex folks can do that."): "event" (default) = people at the pass's own event(s), "all" =
+    // anyone at any event. Rules in services/passAccess.js (canReach). Means nothing on a view-only type.
+    appReach: {
+      type: String,
+      enum: ["event", "all"],
+      default: "event"
+    },
     currency: {
       type: String,
       default: "CAD",

@@ -44,6 +44,8 @@ const ticketSchema = new mongoose.Schema({
   promoCode: {
     type: String
   },
+  // Set when the payment for this ticket was fully refunded (Dec 10 2026, services/refunds.js): it counts for nothing.
+  refundedAt: { type: Date },
   // Hidden from staff lists/analytics only (test or duplicate tickets). Still valid for the owner.
   hiddenByStaff: {
     type: Boolean,

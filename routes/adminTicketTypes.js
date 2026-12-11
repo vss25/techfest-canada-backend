@@ -37,7 +37,7 @@ const adminMiddleware = (req, res, next) => requireAdmin(req, res, next);
 // Fields a create/update may set. eventKey is set at create and never changes.
 const EDITABLE = [
   "name", "slug", "description", "inclusions", "exclusions", "priceCents",
-  "priceAfterCents", "appAccess", "currency", "capacity", "active", "salesStart", "salesEnd", "sortOrder"
+  "priceAfterCents", "appAccess", "appReach", "currency", "capacity", "active", "salesStart", "salesEnd", "sortOrder"
 ];
 
 /** A pass's events (eventKey MULTI_EVENT_KEY): checked against Admin › Events. → error or null; sets body.covers. */
@@ -91,6 +91,10 @@ function ticketTypeError(body, { creating = false } = {}) {
   }
   if (body.appAccess !== undefined && !["full", "view"].includes(body.appAccess)) {
     return "appAccess must be \"full\" or \"view\"";
+  }
+  // Event reach (Dec 10 2026, services/passAccess.js): who a full-access pass may start a chat or a request with.
+  if (body.appReach !== undefined && !["event", "all"].includes(body.appReach)) {
+    return "appReach must be \"event\" or \"all\"";
   }
   if (body.capacity !== undefined && body.capacity !== null) {
     const c = Number(body.capacity);

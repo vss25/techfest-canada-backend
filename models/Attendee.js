@@ -67,6 +67,10 @@ const attendeeSchema = new mongoose.Schema(
       type: Boolean,
       default: false
     },
+    // Set when the payment for this pass was fully refunded (Dec 10 2026, the owner: "enable it"; the Stripe
+    // webhook's charge.refunded, services/refunds.js). A refunded pass counts for nothing: app access, the attendee
+    // directory, auto-link, claim, ticket sign-in, connect by pass and the door.
+    refundedAt: { type: Date },
     // Kept out of the app's attendee directory (e.g. the owner deleted their app account).
     directoryHidden: {
       type: Boolean,

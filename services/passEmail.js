@@ -68,6 +68,9 @@ export function speakerVariant(override = {}) {
  */
 export function passVariant(a, { copyFor = defaultIssuedCopy, template = {} } = {}) {
   const v = issuedVariant(a, { copyFor });
+  // An event's ticket type (Dec 10 2026, services/eventPassType.js): its own name, list and wording; the template's
+  // per-tier wording is about the 2026 passes and doesn't apply.
+  if (v.eventPass) return { ...v, tier: "" };
   const t = tierKey(a?.ticketType);
   const key = ISSUE_TIERS[t] ? t : "influence";
   const tierCopy = template?.tiers?.[tierFor(key)] || {};

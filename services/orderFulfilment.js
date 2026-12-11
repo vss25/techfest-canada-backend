@@ -54,6 +54,7 @@ export async function fulfilOrder(order, session = null) {
     if (age < STALE_MS) return { inProgress: true }; // a delivery is on it
     // stale: the earlier attempt stopped mid-fulfilment — resume below.
   } else {
+    // "failed", and "refunded" (Dec 10 2026): a late or repeated delivery never issues passes for a refunded order.
     return { alreadyFulfilled: false, skipped: doc.status };
   }
 
@@ -135,6 +136,9 @@ export async function fulfilOrder(order, session = null) {
 
   doc.status = "fulfilled";
   doc.fulfilledAt = new Date();
+  // The PaymentIntent that paid it (Dec 10 2026), so a refund finds this order (services/refunds.js).
+  const pi = typeof session?.payment_intent === "string" ? session.payment_intent : session?.payment_intent?.id;
+  if (pi && !doc.stripePaymentIntentId) doc.stripePaymentIntentId = pi;
   await doc.save();
 
   // ================= EMAILS =================

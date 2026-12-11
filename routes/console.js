@@ -24,7 +24,7 @@ import {
   DEFAULT_MATRIX, RIGHTS, RIGHT_LABELS, INBOUND_RIGHTS, ADMIN_POWERS, mergeMatrix, cleanMatrix, matrixChanges,
   consoleTypes, typesEdit, typeCandidates, vipEdit,
 } from "../services/appRights.js";
-import { rightsContext, matrixInfo, loadMatrix, saveMatrix, loadFlags } from "../services/rightsStore.js";
+import { rightsContext, matrixInfo, loadMatrix, saveMatrix, loadFlags, clearPassIndex } from "../services/rightsStore.js";
 import { loadExhibitors } from "../services/exhibitorCache.js";
 import { deskGuestChanged } from "../services/checkinDeskLog.js";
 import { isRetiredContentKey, killSwitchGone, KILL_SWITCH_REMOVED, KILL_SWITCH_REMOVED_CODE } from "../services/siteStatus.js";
@@ -42,6 +42,7 @@ import { firstNameFor } from "../services/ticketInfo.js";
 import Stripe from "stripe";
 import crypto from "crypto";
 import { validateComplimentary, COMP_PROMO } from "../services/complimentary.js";
+import { resolveEventPassType } from "../services/eventPassType.js";
 import AppNotification from "../models/AppNotification.js";
 import { validateNotify, recipientFilter, recipientDTO, groupHistory, repeatNotifyFilter, MAX_RECIPIENTS } from "../services/notifyHelpers.js";
 import Brochure from "../models/Brochure.js";
@@ -1296,15 +1297,30 @@ async function setHidden(keys, hidden) {
 router.post("/tickets/complimentary", requireManagement, async (req, res) => {
   const check = validateComplimentary(req.body);
   if (!check.ok) return res.status(400).json({ error: check.error });
-  const { name, email, tier } = check.value;
+  const { name, email } = check.value;
+  let { tier } = check.value;
+  // A later event's pass (Dec 10 2026, services/eventPassType.js): one of that event's ticket types, stored with the
+  // event and the type's slug so its app access follows the type like a bought pass.
+  let eventPass = null;
+  if (check.value.eventKey) {
+    const r = await resolveEventPassType(check.value.eventKey, check.value.ticketType);
+    if (!r.ok) return res.status(400).json({ error: r.error });
+    eventPass = r;
+    tier = r.type.slug;
+  }
   const attendee = await Attendee.create({
     name, email, ticketType: tier, promoCode: COMP_PROMO,
     ticketId: crypto.randomBytes(6).toString("hex"),
+    ...(eventPass ? { eventKey: eventPass.type.eventKey, issuedPass: { typeName: eventPass.type.name, eventName: eventPass.eventName, inclusions: eventPass.type.inclusions } } : {}),
   });
-  await audit(req, "ticket_complimentary", "ticket", attendee.ticketId, `${tier} pass for ${email}`);
+  if (eventPass) clearPassIndex();   // the apps read its access at once on this server
+  await audit(req, "ticket_complimentary", "ticket", attendee.ticketId, `${eventPass ? `${eventPass.type.name} (${eventPass.type.eventKey}, app access ${eventPass.type.appAccess})` : tier} pass for ${email}`);
   // An account with that email (and their name) has it in the app at once (services/passAutoLink.js).
   await autoLinkEmail(email, { by: req.user, trigger: "complimentary pass" });
-  res.status(201).json({ ticketId: attendee.ticketId, name, email, tier, lastName: name.split(" ").slice(-1)[0] });
+  res.status(201).json({
+    ticketId: attendee.ticketId, name, email, tier, lastName: name.split(" ").slice(-1)[0],
+    ...(eventPass ? { eventKey: eventPass.type.eventKey, ticketType: eventPass.type.slug, ticketTypeName: eventPass.type.name, appAccess: eventPass.type.appAccess, appReach: eventPass.type.appReach } : {}),
+  });
 });
 
 /* ---------- Speaker Passes ----------

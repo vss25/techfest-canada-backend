@@ -22,6 +22,7 @@ import { EXTRAS, EXTRA_KEYS, autoExtras, cleanExtras, effectiveExtras, extrasOve
 import { extraOfRow } from "./passEmailCopy.js";
 import { tierKey } from "./ticketInfo.js";
 import { isMediaPass, isVipPass } from "./teamRoles.js";
+import { cleanEventPass, isEventPass, isEventPassKey } from "./eventPassType.js";
 
 export const ISSUED_PROMO = "ISSUED";
 
@@ -144,7 +145,20 @@ export function validateIssuedPass(body = {}, { partial = false } = {}) {
     if (!check.ok) return { ok: false, error: check.error };
     value.emails = check.list;
   }
-  if (!partial || "tier" in body) {
+  // A pass for a later event (Dec 10 2026, the owner: "This should depend on the type of pass issued and not on staff
+  // issued or comp pass."; services/eventPassType.js): `eventKey` + `ticketType` (one of that event's ticket types)
+  // instead of a 2026 tier. The route checks the type exists (resolveEventPassType) and fills `eventType`.
+  const forEvent = isEventPassKey(String(body.eventKey || "").trim().toLowerCase());
+  if (forEvent) {
+    const e = cleanEventPass(body);
+    if (!e.ok) return { ok: false, error: e.error };
+    value.eventKey = e.eventKey;
+    value.typeSlug = e.slug;
+  } else if (partial && "ticketType" in body && !("tier" in body)) {
+    // An edit of a pass that is already an event's ticket type: a new type for the same event (the route knows the event).
+    value.typeSlug = clean(body.ticketType, 80).toLowerCase();
+  }
+  if (!forEvent && (!partial || "tier" in body)) {
     const tier = clean(body.tier, 20).toLowerCase();
     if (!ISSUE_TIERS[tier]) return { ok: false, error: `Pass must be one of: ${ISSUE_TIER_KEYS.join(", ")}.` };
     value.tier = tier;
@@ -196,11 +210,15 @@ export const passHolder = (a) => ({ types: isMediaPass(a) ? ["media"] : [], vip:
 /** The Attendee document for a new issued pass (`promo`: ISSUED, or EXHIBITOR for exhibitor passes). */
 export function issuedPassDoc(v, { ticketId = newIssuedTicketId(), by = "", now = new Date(), promo = ISSUED_PROMO } = {}) {
   const words = v.name.split(" ");
+  // An event's ticket type (Dec 10 2026): the pass carries the event and the type's slug, like a bought pass, and
+  // keeps the type's name and inclusions as they were when it was issued (for the label, lists and the email).
+  const ev = v.eventKey ? { eventKey: v.eventKey, typeName: v.eventType?.name || "", eventName: v.eventName || "", inclusions: v.eventType?.inclusions || [] } : null;
   return {
     name: v.name,
     email: v.emails[0] || "",
     alsoTo: v.emails.slice(1),
-    ticketType: v.tier,
+    ticketType: ev ? v.typeSlug : v.tier,
+    ...(ev ? { eventKey: ev.eventKey } : {}),
     promoCode: promo,
     ticketId,
     purchaseDate: now,
@@ -209,7 +227,9 @@ export function issuedPassDoc(v, { ticketId = newIssuedTicketId(), by = "", now 
       ...(v.title ? { jobTitle: v.title } : {}), ...(v.company ? { organisation: v.company } : {}),
     },
     issuedPass: {
-      label: v.label || "", rsvp: v.rsvp !== false, copy: v.copy || {}, issuedBy: by, issuedAt: now,
+      // The RSVP page is TTFC 2026's: an event pass has no RSVP button.
+      label: v.label || "", rsvp: ev ? false : v.rsvp !== false, copy: v.copy || {}, issuedBy: by, issuedAt: now,
+      ...(ev ? { typeName: ev.typeName, eventName: ev.eventName, inclusions: ev.inclusions } : {}),
       ...(v.booth ? { booth: { booth: "", zone: "", passes: "", ...v.booth } } : {}),
     },
     ...Object.fromEntries(EXTRAS.filter((e) => typeof v[e.field] === "boolean").map((e) => [e.field, v[e.field]])),
@@ -229,6 +249,15 @@ export function issuedPassUpdate(v, before) {
   }
   if (v.emails) { set.email = v.emails[0] || ""; set.alsoTo = v.emails.slice(1); }
   if (v.tier) set.ticketType = v.tier;
+  // A (new) event ticket type: the route resolved it (v.eventType).
+  if (v.eventType) {
+    set.ticketType = v.eventType.slug;
+    set.eventKey = v.eventType.eventKey;
+    set["issuedPass.typeName"] = v.eventType.name;
+    set["issuedPass.eventName"] = v.eventName || "";
+    set["issuedPass.inclusions"] = v.eventType.inclusions;
+    set["issuedPass.rsvp"] = false;
+  }
   if ("title" in v) set["details.jobTitle"] = v.title;
   if ("company" in v) set["details.organisation"] = v.company;
   if ("label" in v) set["issuedPass.label"] = v.label;
@@ -251,7 +280,31 @@ export const printedLabel = (label) => {
   return RETIRED_LABELS.some((x) => x.toLowerCase() === l.toLowerCase()) ? "" : l;
 };
 
+/** The built-in wording for a pass that is an event's ticket type: never "TTFC 2026" or Toronto's dates. */
+export function eventPassCopy(label, eventName = "") {
+  const ev = eventName || "The Tech Festival Canada";
+  return {
+    subject: `{firstName}, your ${label} for ${ev}`,
+    headline: `We're delighted to welcome you to ${ev}.`,
+    message: `Your personal ${label} for ${ev} is below: show the QR code at registration to check in.`,
+  };
+}
+
+/** "early-bird-influence-pass" → "Early Bird Influence Pass" (only when the type's name wasn't kept). */
+const slugName = (slug) => String(slug || "").split("-").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") || "Pass";
+/** The name of an event pass's ticket type. */
+export const eventPassName = (a) => String(a?.issuedPass?.typeName || "").trim() || slugName(a?.ticketType);
+
 export function issuedVariant(a, { copyFor = defaultIssuedCopy } = {}) {
+  // An event's ticket type (Dec 10 2026): its own name and inclusions (as typed in Admin › Tickets & prices), none of
+  // the 2026 tiers' lists or extras, no RSVP button. It used to fall back to the 2026 Influence Pass.
+  if (isEventPass(a)) {
+    const label = printedLabel(a?.issuedPass?.label) || eventPassName(a);
+    return {
+      label, access: "", includes: (a?.issuedPass?.inclusions || []).map((line) => [String(line), ""]), rsvp: false, rsvpReason: "",
+      extras: Object.fromEntries(EXTRA_KEYS.map((x) => [x, false])), eventPass: true, ...eventPassCopy(label, a?.issuedPass?.eventName),
+    };
+  }
   const t = tierKey(a?.ticketType);
   const key = ISSUE_TIERS[t] ? t : "influence";
   const tier = ISSUE_TIERS[key];
@@ -267,13 +320,18 @@ export function issuedVariant(a, { copyFor = defaultIssuedCopy } = {}) {
 /** One row for Admin → Issue passes. */
 export function issuedPassRow(a) {
   const key = tierKey(a.ticketType);
+  const ev = isEventPass(a);
   return {
+    // An event's ticket type (Dec 10 2026): `tier` is then the type's slug and `tierLabel` its name.
+    eventKey: a.eventKey || "ttfc-2026-main",
+    ticketType: ev ? a.ticketType : "",
+    eventPass: ev,
     id: String(a._id),
     name: a.name || "",
     title: a.details?.jobTitle || "",
     company: a.details?.organisation || "",
     tier: key,
-    tierLabel: ISSUE_TIERS[key]?.label || key,
+    tierLabel: ev ? eventPassName(a) : ISSUE_TIERS[key]?.label || key,
     label: printedLabel(a.issuedPass?.label),
     rsvp: a.issuedPass?.rsvp !== false,
     // "CxO Breakfast included": true / false = staff's switch, null = automatic; cxoEffective = what the pass gets.
