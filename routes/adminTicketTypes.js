@@ -37,7 +37,7 @@ const adminMiddleware = (req, res, next) => requireAdmin(req, res, next);
 // Fields a create/update may set. eventKey is set at create and never changes.
 const EDITABLE = [
   "name", "slug", "description", "inclusions", "exclusions", "priceCents",
-  "priceAfterCents", "appAccess", "appReach", "currency", "capacity", "active", "salesStart", "salesEnd", "sortOrder"
+  "priceAfterCents", "appAccess", "appReach", "meetingRequests", "prematchedMeetings", "currency", "capacity", "active", "salesStart", "salesEnd", "sortOrder"
 ];
 
 /** A pass's events (eventKey MULTI_EVENT_KEY): checked against Admin › Events. → error or null; sets body.covers. */
@@ -96,6 +96,16 @@ function ticketTypeError(body, { creating = false } = {}) {
   if (body.appReach !== undefined && !["event", "all"].includes(body.appReach)) {
     return "appReach must be \"event\" or \"all\"";
   }
+  // Meetings (Dec 10 2026, services/meetingRules.js): how many requests a holder may send per event (null = the
+  // default), and how many pre-matched meetings the pass includes.
+  if (body.meetingRequests !== undefined && body.meetingRequests !== null) {
+    const n = Number(body.meetingRequests);
+    if (!Number.isInteger(n) || n < 0 || n > 500) return "meetingRequests must be a whole number from 0 to 500 (or null for the default)";
+  }
+  if (body.prematchedMeetings !== undefined) {
+    const n = Number(body.prematchedMeetings);
+    if (!Number.isInteger(n) || n < 0 || n > 50) return "prematchedMeetings must be a whole number from 0 to 50";
+  }
   if (body.capacity !== undefined && body.capacity !== null) {
     const c = Number(body.capacity);
     if (!Number.isInteger(c) || c < 0) {
@@ -128,6 +138,9 @@ function applyEditable(doc, body) {
   for (const field of EDITABLE) {
     if (body[field] !== undefined) doc[field] = body[field];
   }
+  // Dec 10 2026: null = back to the default number of meeting requests; a view-only type never sends any.
+  if (body.meetingRequests === null) doc.meetingRequests = undefined;
+  if (doc.appAccess === "view") doc.meetingRequests = 0;
 }
 
 // ================= LIST TICKET TYPES =================

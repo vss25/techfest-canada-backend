@@ -10,9 +10,11 @@ import { sanitizeProfilePatch } from "../routes/profile.js";
 
 const ALL = ["d1-08", "d1-10", "d1-12", "d1-14", "d1-16", "d1-18", "d2-08", "d2-10", "d2-12", "d2-14", "d2-16", "d2-18"];
 
-test("block ids: d1 / d2 and the six two-hour starts only", () => {
+test("block ids: the 2026 ones (d1 / d2, six two-hour starts) and, since Dec 10 2026, any day 1–14 and start time", () => {
   for (const id of ALL) assert.ok(SPOT_KEY.test(id), id);
-  for (const id of ["d3-08", "d1-09", "d1-20", "d0-08", "d1-8", "d1-am", "D1-08", " d1-08", "d1-08 ", "__proto__", "constructor"]) {
+  // Dec 10 2026: any day 1–14 and any start time is a block now (events of any length); these still aren't.
+  for (const id of ["d3-08", "d1-09", "d1-20", "d14-0930"]) assert.ok(SPOT_KEY.test(id), id);
+  for (const id of ["d15-08", "d1-24", "d1-0860", "d0-08", "d1-8", "d1-am", "D1-08", " d1-08", "d1-08 ", "__proto__", "constructor"]) {
     assert.ok(!SPOT_KEY.test(id), id);
   }
 });

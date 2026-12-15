@@ -13,6 +13,8 @@ import { startDigests } from "./services/digest.js";
 import { startSwagSnapshot } from "./services/swag.js";
 import { publicRouter as swagPublicRouter, adminRouter as swagAdminRouter } from "./routes/swag.js";   // "Win the TTFC swag kit"
 import { startSurveyNotify } from "./services/survey.js";
+import adminMeetingsRoutes from "./routes/adminMeetings.js";   // Admin › Meetings (Dec 10 2026)
+import { startMeetingJobs } from "./services/meetings.js";         // meeting requests expire, reminders go out
 import { startScheduledBroadcasts } from "./services/scheduledBroadcasts.js";   // management's scheduled broadcasts
 import { publicRouter as surveyPublicRouter, appRouter as surveyAppRouter, adminRouter as surveyAdminRouter } from "./routes/survey.js";   // the post-event survey
 import { attendeeRouter as sosAttendeeRouter, staffRouter as sosStaffRouter } from "./routes/sos.js";   // Help & SOS
@@ -197,6 +199,7 @@ app.use("/api/checkin", checkinRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/admin/events", adminEventsRoutes); // event spine: GET/POST/PATCH events, GET visibility-matrix (staff only)
 app.use("/api/admin/ticket-types", adminTicketTypesRoutes); // ticket types: GET/POST/PATCH/DELETE (staff only)
+app.use("/api/admin/meetings", adminMeetingsRoutes); // meetings: event settings, config, list, pre-matched suggest / send (staff only)
 app.use("/api/admin/settings", adminSettingsRoutes); // settings registry: GET list/one, PUT set (staff only, known keys only)
 app.use("/api/admin/staff-activity", staffActivityRoutes); // staff sessions, time, pages, edits: ping / signout (staff), GET (super admin only)
 app.use("/api/admin/audit-log", adminAuditRoutes); // audit log: GET paginated, filter by resource/actor/action (staff only)
@@ -306,6 +309,9 @@ if (!IMPORT_ONLY) mongoose
     // Every minute, one server: management's scheduled broadcasts that are due (each sent once; over 2 h late = missed;
     // services/scheduledBroadcasts.js). Nothing is scheduled by itself: management creates each one.
     startScheduledBroadcasts();
+    // Every minute, one server: pending meeting requests past their time expire, and the reminder before each confirmed
+    // meeting goes out once (services/meetings.js). Nothing is created here: people and staff create meetings.
+    startMeetingJobs();
     // Every 10 minutes, one server, once a morning from 8 AM Toronto: each owner's task reminders (routes/commitments.js).
     startCommitmentReminders();
     // Every 10 minutes, one server, only once EXPLEE_API_KEY is set: new hot leads from Explee (routes/explee.js).
