@@ -360,9 +360,16 @@ test("connections and badge QR: Ann's requests look sent to her and reach nobody
   assert.deepEqual([scan.status, scan.body.error], [404, "User not found"]);
   assert.equal((await M.SocialConnection.findById(r.id).lean()).status, "pending");
   assert.equal((await call("PUT", `/api/social/users/${idOf(ann)}/share`, { as: ben, body: { share: [] } })).status, 404);
-  // Ann scans Dee's connect QR: connected as far as Ann can tell; Dee's list (and points) never show it.
-  const met = await ok(call("POST", "/api/social/connections/in-person", { as: ann, body: { toUserId: idOf(U.dee) } }));
+  // Dec 10 2026 (scan-to-connect needs proof, services/connectCode.js): a bare user id is no scan. Cal's stays "not found".
+  // Ann scans Dee's connect QR (Dee's own signed code): connected as far as Ann can tell; Dee's list (and points) never show it.
+  const deeCode = (await ok(call("GET", "/api/social/connect-code", { as: U.dee }))).code;
+  const met = await ok(call("POST", "/api/social/connections/in-person", { as: ann, body: { code: deeCode } }));
   assert.equal(met.status, "accepted");
+  assert.equal(met.proof, true);
+  // And nobody can prove a scan of Ann's code: the same answer as a person who isn't there.
+  const annCode = (await ok(call("GET", "/api/social/connect-code", { as: ann }))).code;
+  const proven = await call("POST", "/api/social/connections/in-person", { as: cal, body: { code: annCode } });
+  assert.deepEqual([proven.status, proven.body.error], [404, "User not found"]);
   assert.equal(met.user.id, idOf(U.dee));
   assert.ok((await ok(call("GET", "/api/social/connections", { as: ann }))).accepted.some((c) => c.user.id === idOf(U.dee)));
   assert.equal((await ok(call("GET", "/api/social/connections", { as: U.dee }))).accepted.length, 0);
