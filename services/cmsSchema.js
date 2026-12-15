@@ -29,6 +29,7 @@ const copyTexts = { kind: "copyTexts" };                // website wording chang
 const copyMedia = { kind: "copyMedia" };
 const copyLinks = { kind: "copyLinks" };                // where website links go: [{ match, page?, url }] (Dec 1 2026)
 const invitedGroups = { kind: "invitedGroups" };        // an event's "Who's invited": [{ title, cats: [{ title, orgs: [{ name, logo?, named? }] }] }]
+const brandSections = { kind: "brandSections" };        // a sister-brand page: [{ id, status, note?, eyebrow?, heading?, body[], items[], cards[], table[], stats[], faqs[], links[], fields[] }]
 const pressItems = { kind: "pressItems" };              // the Newsroom: [{ date, kind, source, title, url, read?, coverage?, reach? }]
 const tags = { kind: "tags" };                          // a short list of names or keys: ["ai", "Space Tech"], at most 8, each up to 40 characters
 const homeSections = { kind: "homeSections" };       // the home page's sections in order, each shown or hidden: [{ key, on }]                // website picture / video swaps: [{ match, page?, url, alt? }]                        // a YouTube / Vimeo link (services/videoLinks.js); sets provider + videoId too
@@ -277,6 +278,9 @@ export const CMS_FIELDS = {
   siteCopy: { texts: copyTexts, media: copyMedia, links: copyLinks },
   // The Newsroom's press releases and coverage (Dec 1 2026): one document, id "newsroom". Empty = the website's built-in list.
   newsroom: { items: pressItems },
+  // Pages of a sister-brand website (ON:SITE, meetonsite.com; Dec 14 2026). One document per page, id
+  // "brandPage-<brand>-<slug>". No TTFC page reads this type; the other site reads it by brand.
+  brandPage: { brand: { ...str(40), required: true }, slug: { ...str(120), required: true }, title: { ...str(160), required: true }, sections: brandSections },
 };
 
 export const CMS_TYPES = Object.keys(CMS_FIELDS);
@@ -460,6 +464,50 @@ export function cleanInvited(v) {
   }
   if (orgCount > 600) return { error: "at most 600 organisations" };
   return { rows: groups };
+}
+
+/** A sister-brand page's sections → [{ _key, id, status: "live"|"hold", note?, eyebrow?, heading?, body?, items?, cards?, table?, stats?, faqs?, links?, fields? }].
+    "hold" sections are kept and editable but the other site never shows them. Plain text only. Pure. */
+export function cleanBrandSections(v) {
+  if (!Array.isArray(v)) return { error: "must be a list" };
+  if (v.length > 80) return { error: "at most 80 sections" };
+  const text = (x, max) => squash(x).slice(0, max);
+  const lines = (a, max = 40, len = 2000) => (Array.isArray(a) ? a : []).map((x) => text(x, len)).filter(Boolean).slice(0, max);
+  const rows = [];
+  for (const [i, x] of v.entries()) {
+    const row = { status: x?.status === "live" ? "live" : "hold" };
+    for (const [k, max] of [["note", 400], ["eyebrow", 160], ["heading", 400]]) { const t = text(x?.[k], max); if (t) row[k] = t; }
+    for (const k of ["body", "items", "fields"]) { const a = lines(x?.[k]); if (a.length) row[k] = a; }
+    const cards = (Array.isArray(x?.cards) ? x.cards : []).slice(0, 40).map((c, ci) => {
+      const card = { _key: keyFor2(text(c?.title, 40) || "card", ci) };
+      for (const [k, max] of [["kicker", 160], ["title", 300]]) { const t = text(c?.[k], max); if (t) card[k] = t; }
+      for (const k of ["text", "items"]) { const a = lines(c?.[k], 20); if (a.length) card[k] = a; }
+      return card;
+    }).filter((c) => Object.keys(c).length > 1);
+    if (cards.length) row.cards = cards;
+    // A table row is { cells: [] }: the content store has no lists of lists.
+    const table = (Array.isArray(x?.table) ? x.table : []).slice(0, 40).map((r, ri) => ({ _key: `r${ri}`, cells: (Array.isArray(r) ? r : Array.isArray(r?.cells) ? r.cells : []).map((c) => text(c, 600)).slice(0, 8) })).filter((r) => r.cells.some(Boolean));
+    if (table.length) row.table = table;
+    const stats = (Array.isArray(x?.stats) ? x.stats : []).slice(0, 12).map((t, ti) => ({ _key: `t${ti}`, value: text(t?.value, 40), label: text(t?.label, 200) })).filter((t) => t.value || t.label);
+    if (stats.length) row.stats = stats;
+    const faqs = (Array.isArray(x?.faqs) ? x.faqs : []).slice(0, 60).map((f, fi) => ({ _key: keyFor2(text(f?.q, 40) || "q", fi), q: text(f?.q, 400), a: lines(f?.a, 12, 3000) })).filter((f) => f.q);
+    if (faqs.length) row.faqs = faqs;
+    const links = [];
+    for (const [li, l] of (Array.isArray(x?.links) ? x.links : []).slice(0, 6).entries()) {
+      const label = text(l?.label, 120);
+      if (!label) continue;
+      const raw = String(l?.href ?? "").trim();
+      // A link is a path on the other site ("/faqs", "/#enquire") or a full https address.
+      const href = /^\/[A-Za-z0-9#/_-]*$/.test(raw) ? raw : (cleanHref(raw) && /^https:/i.test(cleanHref(raw)) ? cleanHref(raw) : "");
+      links.push({ _key: keyFor2(label, li), label, ...(href ? { href } : {}) });
+    }
+    if (links.length) row.links = links;
+    if (Object.keys(row).length === 1) continue;
+    const id = /^[A-Za-z0-9_-]{1,60}$/.test(String(x?.id || "")) ? String(x.id) : `s${i + 1}`;
+    if (rows.some((r) => r.id === id)) return { error: `two sections share the id "${id}"` };
+    rows.push({ _key: id, id, ...row });
+  }
+  return { rows };
 }
 
 /** The Newsroom's items → [{ _key, date, kind, source, title, url, read?, coverage?: [{ name, url }], reach? }]. Pure. */
@@ -703,8 +751,9 @@ export function toSanityPatch(type, body, { creating, draft = false }) {
       case "copyMedia":
       case "copyLinks":
       case "invitedGroups":
-      case "pressItems": {
-        const clean = { copyTexts: cleanCopyTexts, copyMedia: cleanCopyMedia, copyLinks: cleanCopyLinks, invitedGroups: cleanInvited, pressItems: cleanPressItems }[rule.kind];
+      case "pressItems":
+      case "brandSections": {
+        const clean = { copyTexts: cleanCopyTexts, copyMedia: cleanCopyMedia, copyLinks: cleanCopyLinks, invitedGroups: cleanInvited, pressItems: cleanPressItems, brandSections: cleanBrandSections }[rule.kind];
         const out = clean(v);
         if (out.error) return { set, unset, error: `${key}: ${out.error}` };
         if (!out.rows.length) { unset.push(key); break; }

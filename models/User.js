@@ -173,6 +173,9 @@ const userSchema = new mongoose.Schema(
     // What people who scan their connect QR get (item ids, set from the QR sheet). Unset = their
     // share-by-default items. Copied onto the connection at scan time if they hadn't picked for it.
     contactQrShare: { type: [String], default: undefined },
+    // Dec 10 2026 (the owner: "Scan-to-connect still accepts any person's ID"): part of what their connect code is
+    // signed with (services/connectCode.js). POST /api/social/connect-code/rotate adds one: older codes stop working.
+    connectCodeVersion: { type: Number, default: 0 },
     // When they last opened each tab's activity (likes, comments, mentions, replies).
     activitySeen: { feed: { type: Date }, discussions: { type: Date } },
     // Which pushes and emails they want (Oct 22 2026, services/notifyPrefs.js). Unset = on: only false turns one off.

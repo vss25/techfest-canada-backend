@@ -46,6 +46,8 @@ import {
 import { makeLimiter } from "../services/ticketAccess.js";
 import { PASS_CONNECT_ERRORS, passConnectPush, passConnectNotification } from "../services/passConnect.js";
 import { resolvePassHolder } from "../services/passHolder.js";
+import { CONNECT_CODE_ERRORS, CONNECT_CODE_TTL_MS, issueConnectCode, readConnectCode, verifyConnectCode } from "../services/connectCode.js";
+import { parseConnectQr } from "../services/connectQr.js";
 import {
   viewerHide, isHiddenGuest, postForViewer, postsForViewer, hiddenCommentCounts, hiddenAmong, visible, unseenOf, oids,
 } from "../services/appHide.js";
@@ -647,8 +649,9 @@ router.get("/connections", async (req, res) => {
   });
 });
 
-router.post("/connections/request", async (req, res) => {
-  const toUserId = String(req.body?.toUserId || "");
+/** POST /connections/request, and (Dec 10 2026) a scan that carries no proof: POST /connections/in-person with a bare
+    `toUserId`. `extra`: added to the answer. */
+async function sendConnectionRequest(req, res, toUserId, extra = {}) {
   if (!toUserId || toUserId === String(req.user._id)) return res.status(400).json({ error: "toUserId required" });
   // A hidden person can't be asked: the same answer as someone who isn't there.
   if (isShadowed(req, toUserId)) return res.status(404).json({ error: "User not found" });
@@ -668,7 +671,7 @@ router.post("/connections/request", async (req, res) => {
     if (accepting && !req.appHidden) {
       pushToUsers([existing.fromUserId], { title: `${req.user.name} accepted your request`, body: "You're connected — say hello.", link: "ttfc://tab/network", kind: "conn", id: String(existing._id) }, { from: req.user._id, pref: "connections" });
     }
-    return res.json(await connectionDTO(existing, req));
+    return res.json({ ...(await connectionDTO(existing, req)), ...extra });
   }
   // New requests need the sender's sendRequests and the target's receiveRequests (types + staff switch,
   // e.g. VIPs; staff and moderators may still ask). Rows above (theirs included) still work.
@@ -685,8 +688,10 @@ router.post("/connections/request", async (req, res) => {
   if (!req.blocked.has(toUserId) && !req.appHidden) {
     pushToUsers([toUserId], { title: `${req.user.name} wants to connect`, body: [req.user.jobTitle, req.user.organization].filter(Boolean).join(" · ") || "Open TTFC to respond.", link: "ttfc://tab/network", kind: "conn", id: String(c._id) }, { from: req.user._id, pref: "connections" });
   }
-  res.status(201).json(await connectionDTO(c, req));
-});
+  res.status(201).json({ ...(await connectionDTO(c, req)), ...extra });
+}
+
+router.post("/connections/request", (req, res) => sendConnectionRequest(req, res, String(req.body?.toUserId || "")));
 
 router.post("/connections/:id/respond", async (req, res) => {
   const c = await SocialConnection.findById(req.params.id);
@@ -711,22 +716,68 @@ router.post("/connections/:id/withdraw", async (req, res) => {
   res.json({ withdrawn: true, id: String(c._id) });
 });
 
-/* Badge scan: both parties connected at once, whatever their request rights. The scanner
-   picks what they share (`share`); the person scanned shares what their connect QR sheet
-   says (contactQrShare), else their "share by default" items, until they pick
-   (services/contactCard.js). Only with the shareContact right. */
+/* Badge scan (a connect QR): both people connected at once, whatever their request rights. The scanner picks what
+   they share (`share`); the person scanned shares what their connect QR sheet says (contactQrShare), else their
+   "share by default" items, until they pick (services/contactCard.js). Only with the shareContact right.
+
+   Dec 10 2026, the owner: "Scan-to-connect still accepts any person's ID". This took a bare `toUserId` (in the
+   directory for anyone signed in) and made an ACCEPTED connection: the other person's QR-share contact items copied
+   onto it and messaging them unlocked, without any scan. Now it needs proof (services/connectCode.js):
+
+   WITH `code` = the whole text of the QR that was scanned, when it is a code this server made for that person
+   (GET /connect-code below), not expired, not from before they rotated it: connected at once as before (accepted,
+   kind "inPerson", `proof: true` in the answer). Rules for a proven scan (the default, for the owner to change):
+     - any signed-in pass holder may scan, a view-only pass too (two people standing together is the in-person
+       exception; the event reach rule and the target's requestsOff aren't applied, as for /connections/by-pass);
+     - an account with NO pass (the sneak peek) can't, as scanner or as the person scanned: 403 no_pass / no_pass_target;
+     - staff, speakers, exhibitors and the other types aren't pass-limited (as everywhere);
+     - never across a block (403), with someone hidden from the app or suspended (404), or with yourself (400 self).
+   A `code` that carries a proof and doesn't verify (forged, expired, rotated away, or not the `toUserId` sent with
+   it) is refused, 400 bad_code / expired_code: nothing is made.
+
+   WITHOUT a valid proof (every app version installed before this sends only `toUserId`; a QR drawn by one of them
+   has no proof in it either): an ORDINARY CONNECTION REQUEST, exactly POST /connections/request: pending, the
+   sender's sendRequests right and pass level, the event reach rule, the target's requestsOff, blocks and hidden
+   people; nothing shared, no messaging unlocked, until the other person accepts. The answer is the same connection
+   DTO those apps already read (201, `status: "pending"`, `direction: "outgoing"`) plus `proof: false`, so they
+   don't crash; they still say "Connected in person" (their wording), and the request shows under Sent. A row that
+   exists is answered as /connections/request answers it (their pending request to me is accepted; an accepted one
+   stays as it is, never turned into "in person"). */
 router.post("/connections/in-person", async (req, res) => {
-  const toUserId = String(req.body?.toUserId || "");
-  if (!toUserId || toUserId === String(req.user._id)) return res.status(400).json({ error: "toUserId required" });
+  const me = String(req.user._id);
+  const refuse = (key) => {
+    const e = CONNECT_CODE_ERRORS[key];
+    return res.status(e.status).json({ code: e.code, error: e.error });
+  };
+  const rawCode = typeof req.body?.code === "string" ? req.body.code.trim().slice(0, 1200) : "";
+  const read = rawCode ? readConnectCode(rawCode) : null;
+  const sentId = String(req.body?.toUserId || "").trim().toLowerCase();
+  // No proof in what was sent: an older app, or a QR an older app drew. An ordinary request (see above).
+  if (!read) {
+    const legacy = rawCode ? parseConnectQr(rawCode) : null;
+    if (rawCode && !sentId && !(legacy?.ok && legacy.userId)) return refuse("bad_code");
+    const askId = sentId || legacy?.userId || "";
+    // As this route always answered a block (a plain request to someone blocked is saved and reaches nobody).
+    if (askId && askId !== me && !isShadowed(req, askId) && req.blocked.has(askId)) return res.status(403).json({ error: "You can't connect with this person." });
+    return sendConnectionRequest(req, res, askId, { proof: false });
+  }
+  const toUserId = read.userId;
+  if (sentId && sentId !== toUserId) return refuse("bad_code");
+  if (toUserId === me) return refuse("self");
+  // Dec 10 2026: an account with no pass is a sneak peek only (services/passAccess.js).
+  if (req.passLevel === "none") return refuse("no_pass");
   // A hidden person's connect QR works like an unknown code: no connection, nothing shown.
   if (isShadowed(req, toUserId)) return res.status(404).json({ error: "User not found" });
   if (req.blocked.has(toUserId)) return res.status(403).json({ error: "You can't connect with this person." });
-  const target = await User.findById(toUserId).select(`_id ${RIGHTS_SELECT} ${CONTACT_SELECT}`).lean();
-  if (!target) return res.status(404).json({ error: "User not found" });
-  let c = await SocialConnection.findOne({
-    $or: [{ fromUserId: req.user._id, toUserId }, { fromUserId: toUserId, toUserId: req.user._id }],
-  });
-  if (!c && !isOnApp(await User.findById(toUserId).select("lastActiveAt appOnboarded").lean())) {
+  const target = await User.findById(toUserId).select(`_id banned connectCodeVersion lastActiveAt appOnboarded ${RIGHTS_SELECT} ${CONTACT_SELECT}`).lean();
+  if (!target || target.banned) return res.status(404).json({ error: "User not found" });
+  const proof = verifyConnectCode(read, target);
+  if (!proof.ok) return refuse(proof.reason);
+  const them = personAccess(target, req.ctx);
+  if (them.passAccess === "view" && them.hasPass === false) return refuse("no_pass_target");
+  const pair = { $or: [{ fromUserId: req.user._id, toUserId }, { fromUserId: toUserId, toUserId: req.user._id }] };
+  let c = await SocialConnection.findOne(pair);
+  if (!c && !isOnApp(target)) {
     return res.status(409).json({ error: "They haven't joined the app yet. You can connect once they sign in." });
   }
   if (!c) c = new SocialConnection({ fromUserId: req.user._id, toUserId });
@@ -735,8 +786,45 @@ router.post("/connections/in-person", async (req, res) => {
   if (share) setShare(c, req.user._id, share);
   // The person scanned shares what their connect QR sheet says, if they hadn't picked for this person.
   applyQrShare(c, target, rightsFor(target, req.ctx));
-  await c.save();
-  res.json(await connectionDTO(c, req));
+  try {
+    await c.save();
+  } catch (err) {
+    // The same scan twice at once (a double tap): the other one made the row; answer with it.
+    const made = err?.code === 11000 && await SocialConnection.findOne(pair);
+    if (!made) throw err;
+    c = made;
+  }
+  res.json({ ...(await connectionDTO(c, req)), proof: true });
+});
+
+/* My own connect code (Dec 10 2026, services/connectCode.js): the text a signed-in person's app draws as their
+   connect QR, signed by the server so a scan of it can be proven. GET → { code, expiresAt, refreshAfter, ttlSeconds }
+   (`private, no-store`). 24 hours each; ask again whenever the QR is shown (and past `refreshAfter` when online); a
+   cached one works offline until `expiresAt`. An account with no pass gets none (403 no_pass: it can't connect in
+   person). POST /connect-code/rotate: every code made before stops working (a screenshot that got around) → a new one. */
+const connectCodeAnswer = (req, res, user) => {
+  const made = issueConnectCode(user);
+  res.set("Cache-Control", "private, no-store");
+  res.json({ code: made.code, expiresAt: made.expiresAt, refreshAfter: made.refreshAfter, ttlSeconds: CONNECT_CODE_TTL_MS / 1000 });
+};
+const noPassCode = (req, res) => {
+  if (req.passLevel !== "none") return false;
+  const e = CONNECT_CODE_ERRORS.no_pass;
+  res.status(e.status).json({ code: e.code, error: e.error });
+  return true;
+};
+router.get("/connect-code", (req, res) => {
+  if (noPassCode(req, res)) return;
+  connectCodeAnswer(req, res, req.user);
+});
+const rotateLimiter = makeLimiter({ max: 10, windowMs: 10 * 60 * 1000 });
+router.post("/connect-code/rotate", async (req, res) => {
+  if (noPassCode(req, res)) return;
+  if (!rotateLimiter.hit(String(req.user._id))) return res.status(429).json({ code: "rate_limited", error: "Too many tries. Wait a few minutes, then try again." });
+  const user = await User.findOneAndUpdate({ _id: req.user._id }, { $inc: { connectCodeVersion: 1 } },
+    { returnDocument: "after", projection: { name: 1, jobTitle: 1, organization: 1, connectCodeVersion: 1 }, timestamps: false }).lean();
+  if (!user) return res.status(404).json({ error: "User not found" });
+  connectCodeAnswer(req, res, user);
 });
 
 /* Connect by pass (C-PASS, Oct 24 2026, approved by the organiser: "one QR for everything"; "for staff it should
