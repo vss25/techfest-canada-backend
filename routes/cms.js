@@ -1,6 +1,7 @@
 import { videoInfo } from "../services/videoLinks.js";
 import express from "express";
-import { requireAdmin } from "../middleware/adminAuth.js";
+import { requireBrandPages } from "../middleware/adminAuth.js";
+import { BRANDS } from "../services/brandAccess.js";
 import { AdminAudit } from "../models/Admin.js";
 import { requireManagement } from "../middleware/adminAuth.js";
 import { draftId, publishedId, publishedFromDraft, previewQueryError, eventKeyFor, eventConfigFields } from "../services/cmsDrafts.js";
@@ -27,7 +28,9 @@ import { SITE_FILE_MAX_BYTES, SITE_FILE_TOO_BIG, SITE_FILE_TYPES, checkSiteFile,
 ========================================================= */
 
 const router = express.Router();
-router.use(requireAdmin);
+// Staff as before; a brand account (a sister site's editor) only for its own brand's pages:
+// middleware/adminAuth.js requireBrandPages, services/brandAccess.js brandAllows.
+router.use(requireBrandPages);
 
 const PROJECT = process.env.SANITY_PROJECT_ID || "021qtoci";
 const DATASET = process.env.SANITY_DATASET || "production";
@@ -90,6 +93,7 @@ async function audit(req, action, type, id, detail = "") {
 const fail = (res, err) => res.status(err.status && err.status < 500 ? err.status : 502).json({ error: err.message || "Sanity error" });
 
 router.get("/status", (req, res) => {
+  if (req.brand) return res.json({ configured: !!token() }); // a brand account learns nothing about TTFC's content
   res.json({ configured: !!token(), project: PROJECT, dataset: DATASET, types: CMS_TYPES });
 });
 
@@ -449,20 +453,20 @@ router.get("/:type", async (req, res) => {
       : type === "event" ? "order(year asc, startDate asc)"
       : type === "video" ? "order(coalesce(order, 9999) asc, recordedOn desc, title asc)" : "order(coalesce(order, 9999) asc, name asc)";
     const out = await query(`*[_type == $type && !(_id in path("drafts.**"))] | ${order} { ${LIST_FIELDS} }`, { type });
-    if (req.query.drafts !== "1") return res.json(out.result || []);
+    // A brand account gets its own brand's pages only (brandAllows lets it list brandPage and nothing else).
+    const mine = (rows) => (req.brand ? rows.filter((d) => d.brand === req.brand) : rows);
+    if (req.query.drafts !== "1") return res.json(mine(out.result || []));
     const drafts = await query(`*[_type == $type && _id in path("drafts.**")] { ${LIST_FIELDS} }`, { type });
     const rows = await CmsChange.find({ type }).lean();
     const stagedIds = new Set(rows.filter(isStaged).map((r) => r.docId));
     const wips = rows.filter((w) => w.wip).map((w) => ({ docId: w.docId, wip: withAssetUrls(w.wip, PROJECT, DATASET) }));
-    res.json(overlayChanges(out.result || [], (drafts.result || []).filter((d) => stagedIds.has(publishedId(d._id))), wips));
+    res.json(mine(overlayChanges(out.result || [], (drafts.result || []).filter((d) => stagedIds.has(publishedId(d._id))), wips)));
   } catch (err) { fail(res, err); }
 });
 
 // Types with one document whose id is the type's name, and the types that are never created straight to live.
 const ONE_DOC = { homePage: "The home page", siteCopy: "The website text & media list", newsroom: "The Newsroom list" };
 const ALWAYS_DRAFT = ["event", "brandPage", ...Object.keys(ONE_DOC)];
-// Sister-brand websites whose pages are edited here (type brandPage).
-const BRANDS = ["onsite"];
 
 /* Create. ?draft=1 (the panel), and always for events and the home page: saved as unsent work,
    on no website until it's sent to staging and published. Without it the document goes

@@ -25,7 +25,9 @@ export const hashResetToken = (token) =>
 /** Tokens are 64 hex characters; anything else is never looked up. */
 export const isResetToken = (token) => typeof token === "string" && /^[a-f0-9]{64}$/.test(token);
 
-export const isStaffAccount = (user) => user?.role === "admin" || user?.role === "volunteer";
+// Accounts added in the admin panel, which sign in to it with a password: staff, volunteers, and a sister site's
+// editor (role "brand", services/brandAccess.js: it opens that site's pages only).
+export const isStaffAccount = (user) => user?.role === "admin" || user?.role === "volunteer" || user?.role === "brand";
 
 /** May this account get a reset link from where it was asked? */
 export const mayResetFrom = (user, { admin = false } = {}) => !!user && !user.banned && (!admin || isStaffAccount(user));

@@ -105,6 +105,13 @@ const userSchema = new mongoose.Schema(
       enum: ["management", "staff"]
     },
 
+    // For a sister site's editor (role "brand", services/brandAccess.js): which site. They are not staff:
+    // in the admin panel they see and edit that site's pages and nothing else.
+    brand: {
+      type: String,
+      enum: ["onsite"]
+    },
+
     provider: {
       type: String,
       default: "local"
