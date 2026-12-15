@@ -3,6 +3,7 @@ import User from "../models/User.js";
 import { RIGHT_ERRORS } from "../services/appRights.js";
 import { accessOf } from "../services/rightsStore.js";
 import { passwordSignIn, signedInWithoutPassword, PASSWORD_REQUIRED, PASSWORD_REQUIRED_CODE } from "../services/signInMethod.js";
+import { BRAND_ROLE, brandAllows, brandOf, refuseBrand } from "../services/brandAccess.js";
 
 /* The answer every staff-only API gives a volunteer account (the volunteer panel, Oct 23 2026: volunteers are
    students helping at the event; they may look people up and nothing else). `code` lets the panel tell it apart. */
@@ -34,6 +35,7 @@ export async function requireAdmin(req, res, next) {
 
     const user = await User.findById(decoded.id);
     if (user?.role === "volunteer") return refuseVolunteer(res);
+    if (user?.role === BRAND_ROLE) return refuseBrand(res); // a sister site's editor: only what requireBrandPages opens
     if (!user || user.role !== "admin") {
       return res.status(403).json({ error: "Admin only" });
     }
@@ -82,6 +84,56 @@ export async function requirePanel(req, res, next) {
   if (user.role === "volunteer" && user.banned) return res.status(403).json({ error: "This account is suspended.", code: "suspended" });
   req.user = user;
   req.panelRole = user.role === "volunteer" ? "volunteer" : "staff";
+  next();
+}
+
+/* ---------- Brand accounts (Dec 15 2026, services/brandAccess.js) ----------
+   A sister site's editor (role "brand", brand "onsite"): not staff. requireAdmin and requirePanel refuse
+   them, so every staff-only route is closed to them unless it is given one of the two guards below. */
+
+/* The signed-in brand account, or null for anyone else (staff, volunteers, attendees, a bad token, a database
+   hiccup: the staff guard that runs next answers those exactly as before).
+   → { user } or { refuse: (res) => … } for a brand account that may not come in. */
+async function brandAccount(req) {
+  let decoded;
+  let user;
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader) return null;
+    decoded = jwt.verify(authHeader.split(" ")[1], process.env.JWT_SECRET);
+    user = await User.findById(decoded.id);
+  } catch { return null; }
+  if (user?.role !== BRAND_ROLE) return null;
+  // Their password only (as for volunteers): never the emailed code, a pass ID, Google or LinkedIn.
+  if (!passwordSignIn(decoded, user)) return { refuse: (res) => res.status(403).json({ error: PASSWORD_REQUIRED, code: PASSWORD_REQUIRED_CODE }) };
+  if (user.banned) return { refuse: (res) => res.status(403).json({ error: "This account is suspended.", code: "suspended" }) };
+  if (!brandOf(user)) return { refuse: refuseBrand }; // role "brand" without a brand we know: nothing
+  return { user };
+}
+
+/* /api/cms: staff exactly as with requireAdmin; a brand account only for what brandAllows lists (its own
+   brand's pages). Sets req.brand for a brand account ("" for staff); never req.staffPanel for them. */
+export async function requireBrandPages(req, res, next) {
+  const account = await brandAccount(req);
+  if (!account) return requireAdmin(req, res, next);
+  if (account.refuse) return account.refuse(res);
+  const brand = brandOf(account.user);
+  if (!brandAllows(brand, { method: req.method, path: req.path, query: req.query, body: req.body })) return refuseBrand(res);
+  req.user = account.user;
+  req.brand = brand;
+  req.panelRole = "brand";
+  next();
+}
+
+/* GET /api/console/me only: who is signed in to the panel. Staff and volunteers exactly as with
+   requirePanel; a brand account too (req.panelRole "brand"). */
+export async function requireMe(req, res, next) {
+  const account = await brandAccount(req);
+  if (!account) return requirePanel(req, res, next);
+  if (account.refuse) return account.refuse(res);
+  req.user = account.user;
+  req.brand = brandOf(account.user);
+  req.panelRole = "brand";
   next();
 }
 

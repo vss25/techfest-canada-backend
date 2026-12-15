@@ -16,6 +16,8 @@ test("staff asking from the admin sign-in get the admin link; everyone else the 
   const base = "https://www.thetechfestival.com/";
   assert.equal(resetLinkFor({ role: "admin" }, t, { base, admin: true }), `https://www.thetechfestival.com/admin-login?reset=${t}`);
   assert.equal(resetLinkFor({ role: "volunteer" }, t, { base, admin: true }), `https://www.thetechfestival.com/admin-login?reset=${t}`);
+  assert.equal(resetLinkFor({ role: "brand" }, t, { base, admin: true }), `https://www.thetechfestival.com/admin-login?reset=${t}`);
+  assert.equal(mayResetFrom({ role: "brand" }, { admin: true }), true);
   assert.equal(resetLinkFor({ role: "user" }, t, { base, admin: true }), `https://www.thetechfestival.com/reset-password/${t}`);
   assert.equal(resetLinkFor({ role: "admin" }, t, { base }), `https://www.thetechfestival.com/reset-password/${t}`);
 });

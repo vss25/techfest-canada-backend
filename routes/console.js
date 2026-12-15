@@ -3,7 +3,8 @@ import { eventClause, ticketEventKey, DEFAULT_EVENT_KEY } from "../services/atte
 import mongoose from "mongoose";
 import User from "../models/User.js";
 import Attendee from "../models/Attendee.js";
-import { requireAdmin, requireManagement, requirePanel, isManagement, isSuperAdmin, isVolunteerPanel } from "../middleware/adminAuth.js";
+import { requireAdmin, requireManagement, requirePanel, requireMe, isManagement, isSuperAdmin, isVolunteerPanel } from "../middleware/adminAuth.js";
+import { BRAND_ROLE, BRAND_LABELS, cleanBrand } from "../services/brandAccess.js";
 import { staffDirectoryHide } from "../services/directoryHide.js";
 import {
   SocialPost, SocialComment, SocialConnection, SocialMessage, SessionRegistration, SessionQuestion,
@@ -104,7 +105,12 @@ import { estimates as scheduledEstimates, claimOne as claimScheduled, deliver as
 const router = express.Router();
 
 /* Who am I, and what may I see? (The panel hides sales/money for non-management staff; a volunteer sees People only.) */
-router.get("/me", requirePanel, (req, res) => {
+router.get("/me", requireMe, (req, res) => {
+  // A sister site's editor (services/brandAccess.js): the panel shows them that site's pages and nothing else.
+  if (req.panelRole === "brand") {
+    return res.json({ id: String(req.user._id), name: req.user.name, email: req.user.email,
+                      staffRole: "brand", isManagement: false, panelRole: "brand", brand: req.brand });
+  }
   if (isVolunteerPanel(req)) {
     return res.json({ id: String(req.user._id), name: req.user.name, email: req.user.email,
                       staffRole: "volunteer", isManagement: false, panelRole: "volunteer" });
@@ -738,11 +744,13 @@ const isEmail = (s) => /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(String(s || ""));
 export const strongEnough = (pw) => typeof pw === "string" && pw.length >= 8;
 
 router.get("/staff", requireManagement, async (req, res) => {
-  const staff = await User.find({ role: { $in: ["admin", "volunteer"] } }).select("name email role provider lastActiveAt createdAt password staffRole").lean();
+  const staff = await User.find({ role: { $in: ["admin", "volunteer", BRAND_ROLE] } }).select("name email role brand provider lastActiveAt createdAt password staffRole").lean();
   res.json(staff.map((u) => ({ id: String(u._id), name: u.name, email: u.email, provider: u.provider || "local",
-    role: u.role === "volunteer" ? "volunteer" : "admin",
-    // Volunteers have no access level (in this panel they only look people up: requirePanel, People only, read only).
-    staffRole: u.role === "volunteer" ? "" : isManagement({ ...u, role: "admin" }) ? "management" : "staff",
+    role: u.role === "volunteer" ? "volunteer" : u.role === BRAND_ROLE ? BRAND_ROLE : "admin",
+    // A sister site's editor: which site (they see that site's pages only; services/brandAccess.js).
+    ...(u.role === BRAND_ROLE ? { brand: cleanBrand(u.brand), brandLabel: BRAND_LABELS[cleanBrand(u.brand)] || "" } : {}),
+    // Volunteers and brand editors have no access level (volunteers only look people up: requirePanel, People only, read only).
+    staffRole: u.role === "volunteer" || u.role === BRAND_ROLE ? "" : isManagement({ ...u, role: "admin" }) ? "management" : "staff",
     hasPassword: !!u.password, lastActiveAt: u.lastActiveAt || null, createdAt: u.createdAt, isMe: String(u._id) === String(req.user._id) })));
 });
 
@@ -754,9 +762,14 @@ router.post("/staff", requireManagement, async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const name = trimBody(req.body?.name, 80);
   const password = req.body?.password;
-  const role = req.body?.role === undefined ? "admin" : cleanRole(req.body.role);
-  if (role !== "admin" && role !== "volunteer") return res.status(400).json({ error: "Role must be admin or volunteer" });
-  const volunteer = role === "volunteer";
+  // { role: "brand", brand: "onsite" }: a sister site's editor (services/brandAccess.js). Not staff: in this
+  // panel they see and edit that site's pages only, and every staff-only API refuses them.
+  const brandEditor = String(req.body?.role || "").trim().toLowerCase() === BRAND_ROLE;
+  const brand = brandEditor ? cleanBrand(req.body?.brand) : "";
+  if (brandEditor && !brand) return res.status(400).json({ error: "Choose which website this editor works on" });
+  const role = brandEditor ? BRAND_ROLE : req.body?.role === undefined ? "admin" : cleanRole(req.body.role);
+  if (role !== "admin" && role !== "volunteer" && role !== BRAND_ROLE) return res.status(400).json({ error: "Role must be admin, volunteer or brand" });
+  const volunteer = role === "volunteer" || brandEditor; // neither is staff: no access level, and you can't make yourself one
   if (!isEmail(email)) return res.status(400).json({ error: "Enter a valid email address" });
   if (password !== undefined && password !== "" && !strongEnough(password)) {
     return res.status(400).json({ error: "Password must be at least 8 characters" });
@@ -764,13 +777,16 @@ router.post("/staff", requireManagement, async (req, res) => {
   let user = await User.findOne({ email });
   const created = !user;
   if (!user) {
-    if (!password) return res.status(400).json({ error: volunteer ? "New volunteers need a password" : "New staff need a password" });
+    if (!password) return res.status(400).json({ error: brandEditor ? "New editors need a password" : volunteer ? "New volunteers need a password" : "New staff need a password" });
     user = new User({ name: name || email.split("@")[0], email, provider: "local" });
   }
   if (volunteer && String(user._id) === String(req.user._id)) return res.status(400).json({ error: "You can't remove your own staff access" });
   const wasStaff = user.role === "admin";
   user.role = role;
   if (name) user.name = name;
+  user.brand = brandEditor ? brand : undefined;
+  // A brand editor signs in with their password only, so one that has none yet must be given one.
+  if (brandEditor && !user.password && !password) return res.status(400).json({ error: "Editors need a password" });
   if (volunteer) user.staffRole = undefined;
   // New staff default to "staff" (no sales/money) unless management is chosen.
   // Someone who is already staff keeps their level here (adding them again is how a password is reset):
@@ -778,15 +794,15 @@ router.post("/staff", requireManagement, async (req, res) => {
   else if (created || !wasStaff) user.staffRole = req.body?.staffRole === "management" ? "management" : "staff"; // unset would mean management
   if (password) user.password = await bcrypt.hash(password, 10);
   await user.save();
-  const action = volunteer ? (created ? "volunteer_add" : "volunteer_set") : (created ? "staff_add" : "staff_promote");
-  await audit(req, action, "user", user._id, email);
-  res.status(created ? 201 : 200).json({ id: String(user._id), email, name: user.name, role, created, staffRole: volunteer ? "" : (user.staffRole || "management") });
+  const action = brandEditor ? (created ? "brand_editor_add" : "brand_editor_set") : volunteer ? (created ? "volunteer_add" : "volunteer_set") : (created ? "staff_add" : "staff_promote");
+  await audit(req, action, "user", user._id, brandEditor ? `${email} (${brand})` : email);
+  res.status(created ? 201 : 200).json({ id: String(user._id), email, name: user.name, role, created, staffRole: volunteer ? "" : (user.staffRole || "management"), ...(brandEditor ? { brand } : {}) });
 });
 
 router.delete("/staff/:id", requireManagement, async (req, res) => {
   if (!isId(req.params.id)) return res.status(400).json({ error: "Bad id" });
   if (String(req.params.id) === String(req.user._id)) return res.status(400).json({ error: "You can't remove your own staff access" });
-  const user = await User.findByIdAndUpdate(req.params.id, { $set: { role: "user" } }, { new: true });
+  const user = await User.findByIdAndUpdate(req.params.id, { $set: { role: "user" }, $unset: { brand: 1 } }, { new: true });
   if (!user) return res.status(404).json({ error: "Not found" });
   await audit(req, "staff_remove", "user", user._id, user.email);
   res.json({ ok: true });
