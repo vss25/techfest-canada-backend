@@ -171,12 +171,24 @@ export const extrasMeta = () => EXTRAS.map(({ key, label, short, auto }) => ({ k
 /** "2x Luncheons" → "2× Luncheons": the apps' and the website's wording. */
 export const timesWording = (line) => String(line || "").replace(/^(\d+)x\s/, "$1× ");
 
+/* A pass for an event after 2026 (the ticket carries that event's key): its ticket type's own inclusions, as staff
+   typed them in Admin › Tickets & prices (Dec 10 2026, the owner: "Ensure all information in the app is based on the
+   same source as its for the website."). `typeInclusions`: services/eventPassType.js inclusionsForTickets'
+   lookup. Without it (older callers) the 2026 list is used as before. With it, a later event's pass never gets
+   the 2026 list: a type that no longer exists lists nothing rather than invented wording.
+   → [lines] for such a pass, null for a 2026 pass (the caller's own list applies). */
+function eventInclusions(t, typeInclusions) {
+  if (typeof typeInclusions !== "function" || !t?.eventKey || t.eventKey === "ttfc-2026-main") return null;
+  return typeInclusions(t.eventKey, t.type) || [];
+}
+
 /**
  * The signed-in person's tickets (GET /api/auth/me) with, on each:
  *   cxoBreakfast  true | false: its CxO Breakfasts (the older contract, kept)
  *   inclusions    everything it includes, the extras switched on or off for this pass, in the website's
  *                 wording ("2× Luncheons", "1× Gala Dinner & Networking Reception", "1× Awards Night",
- *                 "2× CxO Breakfasts", plus the rest of the pass's list); [] for a booth
+ *                 "2× CxO Breakfasts", plus the rest of the pass's list); [] for a booth. A pass for an event
+ *                 after 2026 (with `typeInclusions`): its ticket type's own lines instead (eventInclusions above)
  *   extras        { cxo, lunch, gala, awards } true / false: the same four as effectiveExtras decides them
  *                 (staff's switch, else the pass and person rules), so the apps can show them without
  *                 reading the wording (Oct 24 2026: chips per day on the person's own Profile and pass;
@@ -187,7 +199,7 @@ export const timesWording = (line) => String(line || "").replace(/^(\d+)x\s/, "$
  * none. Staff's switches and the manual ticket value stay out. `type` is as stored: connect | influence | power |
  * apex | speaker, or a booth.
  */
-export function ticketsWithExtras(tickets = [], { types = [], vip = false, attendees = [] } = {}) {
+export function ticketsWithExtras(tickets = [], { types = [], vip = false, attendees = [], typeInclusions = null } = {}) {
   const byTicket = new Map();
   for (const a of attendees || []) if (a?.ticketId) byTicket.set(normalizeTicketId(a.ticketId), a);
   return (Array.isArray(tickets) ? tickets : []).map((t) => {
@@ -198,7 +210,7 @@ export function ticketsWithExtras(tickets = [], { types = [], vip = false, atten
     return {
       ...rest,
       cxoBreakfast: !booth && extras.cxo,
-      inclusions: booth ? [] : inclusionsFor(t?.type, { extras }).map(timesWording),
+      inclusions: booth ? [] : eventInclusions(t, typeInclusions) || inclusionsFor(t?.type, { extras }).map(timesWording),
       extras: Object.fromEntries(EXTRA_KEYS.map((x) => [x, !booth && !!extras[x]])),
     };
   });

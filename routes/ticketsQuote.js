@@ -5,10 +5,10 @@ import mongoose from "mongoose";
 import EventConfig from "../models/EventConfig.js";
 import TicketType from "../models/TicketType.js";
 import { ticketTypeKey } from "../services/ticketTypeDefaults.js";
-import { MULTI_EVENT_KEY, isPass, sellsAt } from "../services/ticketSales.js";
+import { isPass, sellsAt } from "../services/ticketSales.js";
 import { priceBasket, cleanEventDiscount } from "../services/pricingEngine.js";
 import { resolveOrderPromo } from "../services/orderPromo.js";
-import { saleState } from "../services/saleWindow.js";
+import { publicTicketTypes } from "../services/publicTicketTypes.js";
 
 const router = express.Router();
 
@@ -112,53 +112,9 @@ router.get("/types", async (req, res) => {
       return res.status(400).json({ error: "eventKey is required" });
     }
 
-    const event = await EventConfig.findOne({ eventKey }).lean();
-    if (!event || event.settings?.pricingAnnounced !== true) {
-      return res.json({ announced: false, types: [] });
-    }
-
-    const typesKey = await ticketTypeKey(eventKey);
-    const types = await TicketType.find({ eventKey: typesKey, active: true })
-      .sort({ sortOrder: 1, createdAt: 1 })
-      .lean();
-    // Multi-event passes covering this event (Nov 22 2026), after the event's own tickets, with the
-    // names of the events each one covers (only events in Admin › Events).
-    const passes = await TicketType.find({ eventKey: MULTI_EVENT_KEY, covers: eventKey, active: true })
-      .sort({ sortOrder: 1, createdAt: 1 })
-      .lean();
-    const coverKeys = [...new Set(passes.flatMap((p) => p.covers || []))];
-    const names = new Map((coverKeys.length ? await EventConfig.find({ eventKey: { $in: coverKeys } }, { eventKey: 1, name: 1 }).lean() : [])
-      .map((e) => [e.eventKey, e.name || e.eventKey]));
-
-    res.json({
-      announced: true,
-      eventKey,
-      defaults: typesKey !== eventKey,   // the default Briefing tickets
-      quantityDiscount: cleanEventDiscount(event.settings?.quantityDiscount),
-      // Only tickets on sale today (Dec 6 2026): one whose "On sale from" day is still ahead stays hidden
-      // until that day (the Power Pass after the Early Bird), and one past its last day drops off.
-      // Checkout refuses both anyway (routes/orders.js).
-      types: [...types, ...passes].filter((t) => saleState(t) === "").map((t) => ({
-        id: String(t._id),
-        name: t.name,
-        slug: t.slug,
-        description: t.description || "",
-        inclusions: t.inclusions || [],
-        exclusions: t.exclusions || [],
-        priceCents: t.priceCents,
-        // The price after this early-bird price (shown as "Goes to $999 after …"), only when higher.
-        priceAfterCents: Number.isInteger(t.priceAfterCents) && t.priceAfterCents > t.priceCents ? t.priceAfterCents : null,
-        currency: t.currency || "CAD",
-        // Never the number (Dec 6 2026, the owner, of the Early Bird's 100: "don't tell the number to visitors"):
-        // only whether the ticket is limited. Checkout still enforces the count (routes/orders.js).
-        limited: t.capacity !== undefined && t.capacity !== null,
-        salesStart: t.salesStart ? new Date(t.salesStart).toISOString() : null,
-        salesEnd: t.salesEnd ? new Date(t.salesEnd).toISOString() : null,
-        ...(t.eventKey === MULTI_EVENT_KEY
-          ? { pass: true, covers: (t.covers || []).filter((k) => names.has(k)).map((k) => ({ eventKey: k, name: names.get(k) })) }
-          : {})
-      }))
-    });
+    // The list itself is services/publicTicketTypes.js (Dec 10 2026), shared with the apps' event feed
+    // (GET /api/app/events/:eventKey) so the website and the apps always show the same tickets.
+    res.json(await publicTicketTypes(eventKey));
   } catch (err) {
     console.error("GET tickets types error:", err);
     res.status(500).json({ error: "Server error" });

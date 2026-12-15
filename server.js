@@ -78,6 +78,7 @@ import emailLinkRouter from "./routes/emailLink.js";   // "email me a sign-in li
 import appApiRouter from "./routes/appApi.js";         // analytics, app texts, report/block, account deletion
 import { appOrganisationsRouter, consoleOrganisationsRouter } from "./routes/appOrganisations.js"; // the apps' organisations list + Admin › Attending organisations
 import appAwardsRouter from "./routes/appAwards.js";   // Catalyst Awards numbers + applications in the apps
+import appEventFeedRouter from "./routes/appEventFeed.js"; // the apps' event feed: events, and one event's days, sessions, speakers, partners, tickets
 import appExhibitorsRouter from "./routes/appExhibitors.js"; // the public exhibitor list (website /programme)
 import consoleRouter from "./routes/console.js";       // admin console API
 import { offeringsRouter, contractsRouter } from "./routes/contracts.js"; // sales contracts + offerings catalogue
@@ -229,6 +230,7 @@ app.use("/api/survey", publicCache(300), surveyPublicRouter);     // the post-ev
 app.use("/api/app/survey", surveyAppRouter);    // the post-event survey's card in the apps (signed in)
 app.use("/api/app/sos", sosAttendeeRouter);   // Help & SOS: attendees' urgent messages to staff (signed in)
 app.use("/api/app/digest", digestPublicRouter); // "What you missed" email: one-click unsubscribe (no sign-in)
+app.use("/api/app", publicCache({ "/events": 60 }), appEventFeedRouter); // GET /events, /events/:eventKey (no sign-in): the apps' event feed, the website's own sources (services/appEventFeed.js). POST /events (usage analytics) is appApiRouter's, below
 app.use("/api/app", linkedinAppRouter);       // GET /attending-link, POST /linkedin/share (signed in)
 app.use("/api/linkedin-share", linkedinSharePageRouter); // the website's /share/linkedin page (the link's token)
 app.use("/api/app", publicCache({ "/organisations": 120 }), appOrganisationsRouter); // GET /organisations (no sign-in)

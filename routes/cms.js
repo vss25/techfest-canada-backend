@@ -460,7 +460,9 @@ router.get("/:type", async (req, res) => {
 
 // Types with one document whose id is the type's name, and the types that are never created straight to live.
 const ONE_DOC = { homePage: "The home page", siteCopy: "The website text & media list", newsroom: "The Newsroom list" };
-const ALWAYS_DRAFT = ["event", ...Object.keys(ONE_DOC)];
+const ALWAYS_DRAFT = ["event", "brandPage", ...Object.keys(ONE_DOC)];
+// Sister-brand websites whose pages are edited here (type brandPage).
+const BRANDS = ["onsite"];
 
 /* Create. ?draft=1 (the panel), and always for events and the home page: saved as unsent work,
    on no website until it's sent to staging and published. Without it the document goes
@@ -492,6 +494,13 @@ router.post("/:type", async (req, res, next) => {
         // neither added nor edited; now the first save starts over and sending it to staging replaces that draft.
         const taken = await query(`count(*[_id == $id])`, { id });
         if (taken?.result || await CmsChange.exists({ docId: id })) return res.status(409).json({ error: `${ONE_DOC[type]} already exists. Edit it instead.` });
+      } else if (type === "brandPage") {
+        // One page per brand and address: the id is built from both, so a second one cannot be made.
+        if (!BRANDS.includes(set.brand)) return res.status(400).json({ error: "Unknown brand" });
+        if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(set.slug || "")) return res.status(400).json({ error: "A page address uses small letters, numbers and dashes only" });
+        id = `brandPage-${set.brand}-${set.slug}`;
+        const taken = await query(`count(*[_id in [$id, $d]])`, { id, d: draftId(id) });
+        if (taken?.result || await CmsChange.exists({ docId: id })) return res.status(409).json({ error: "That page already exists. Edit it instead." });
       } else {
         id = newDocId(type);
       }
@@ -516,6 +525,8 @@ router.patch("/:type/:id", async (req, res) => {
   if (needToken(res)) return;
   const { set, unset, error } = toSanityPatch(type, req.body || {}, { creating: false, draft: req.query.draft === "1" });
   if (error) return res.status(400).json({ error });
+  // A brand page's brand and address are part of its id: fixed once made.
+  if (type === "brandPage") { delete set.brand; delete set.slug; }
   if (!Object.keys(set).length && !unset.length) return res.status(400).json({ error: "Nothing to change" });
   try {
     if (req.query.draft === "1") {
