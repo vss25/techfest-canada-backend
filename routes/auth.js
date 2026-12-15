@@ -12,6 +12,7 @@ import { withCheckoutProfile } from "../services/onboardingProfile.js";
 import { canUseStaffSignIn } from "../services/teamRoles.js";
 import { accessOf } from "../services/rightsStore.js";
 import { ticketsWithExtras, EXTRA_FIELDS, EXTRA_SELECT } from "../services/passExtras.js";
+import { inclusionsForTickets } from "../services/eventPassType.js";
 import { profileTagOf } from "../services/profileTag.js";
 import { spotsOf } from "../services/availability.js";
 import { avatarFor } from "../services/socialHelpers.js";
@@ -177,8 +178,12 @@ router.get("/me", async (req, res) => {
     const switched = ids.length
       ? await Attendee.find({ ticketId: { $in: ids }, $or: EXTRA_FIELDS.map((f) => ({ [f]: { $in: [true, false] } })) }).select(`ticketId ${EXTRA_SELECT}`).lean()
       : [];
+    // Dec 10 2026: a pass for an event after 2026 lists its ticket type's own inclusions (Admin › Tickets & prices,
+    // the website's lines), not the 2026 list in code (services/eventPassType.js). 2026 passes are unchanged. A
+    // failed read keeps the answer going with the older list.
+    const typeInclusions = await inclusionsForTickets(profile.tickets).catch((err) => { console.error("PASS INCLUSIONS READ ERROR:", err?.message || err); return null; });
     res.json({
-      ...profile, tickets: ticketsWithExtras(profile.tickets, { types, vip, attendees: switched }), types, rights,
+      ...profile, tickets: ticketsWithExtras(profile.tickets, { types, vip, attendees: switched, typeInclusions }), types, rights,
       availabilitySpots: spotsOf(profile),   // where they'll be per block (services/availability.js)
       // Their uploaded photo, else (a speaker) their website photo: the apps read avatarUrl before avatarVersion.
       avatarUrl: avatarFor(user),

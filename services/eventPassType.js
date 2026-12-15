@@ -61,3 +61,35 @@ export async function resolveEventPassType(eventKey, slug, { Types = TicketType,
     },
   };
 }
+
+/* What a 2027 pass includes, for the pass holder's own app (Dec 10 2026). The owner: "Ensure all information in
+   the app is based on the same source as its for the website." GET /api/auth/me used to give every pass the 2026
+   list in code (services/ticketInfo.js: "2x Day Conference Access", luncheons, the Gala Dinner, …), which is wrong
+   for a one-day Briefing. A pass for a later event now lists its ticket type's own inclusions (Admin › Tickets &
+   prices, the lines the website's ticket page shows), exactly as staff typed them. 2026 passes are unchanged. */
+
+/** Pure: the lookup over loaded ticket types. → (eventKey, slug) => [lines] | null (not one of the event's types). */
+export function inclusionsLookup(rows = []) {
+  const clean = (t) => (t.inclusions || []).map((l) => String(l || "").trim()).filter(Boolean);
+  return (eventKey, slug) => {
+    const k = String(slug || "").trim().toLowerCase();
+    const mine = rows.filter((t) => t && String(t.slug || "").toLowerCase() === k);
+    // The same order as resolveEventPassType: the event's own type, a multi-event pass covering it, the default Briefing tickets.
+    const t = mine.find((x) => x.eventKey === eventKey)
+      || mine.find((x) => x.eventKey === MULTI_EVENT_KEY && (x.covers || []).includes(eventKey))
+      || mine.find((x) => x.eventKey === DEFAULT_TYPES_KEY);
+    return t ? clean(t) : null;
+  };
+}
+
+/** The lookup for one account's tickets ([{ type, eventKey }]); null when none of them is for a later event
+    (no database read), so 2026-only accounts cost nothing. */
+export async function inclusionsForTickets(tickets = [], { Types = TicketType } = {}) {
+  const mine = (Array.isArray(tickets) ? tickets : []).filter((t) => isEventPass(t) && t.type);
+  if (!mine.length) return null;
+  const rows = await Types.find({
+    slug: { $in: [...new Set(mine.map((t) => String(t.type).trim().toLowerCase()))] },
+    eventKey: { $in: [...new Set(mine.map((t) => t.eventKey)), MULTI_EVENT_KEY, DEFAULT_TYPES_KEY] },
+  }).select("eventKey slug inclusions covers").lean();
+  return inclusionsLookup(rows);
+}
