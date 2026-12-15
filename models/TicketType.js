@@ -62,6 +62,22 @@ const ticketTypeSchema = new mongoose.Schema(
       enum: ["event", "all"],
       default: "event"
     },
+    // Meetings (Dec 10 2026, the owner: "match making and meeting setup is the number one USP for us ... Ensure all
+    // those who are paying for it and asking for it have the access depending on the ticket type"; services/meetingRules.js).
+    // meetingRequests: how many meeting requests a holder may SEND per event. Unset = the default for a full-access
+    // type (services/meetingConfig.js defaultRequestCap, 10); 0 = can't send. Always 0 on a view-only type.
+    // prematchedMeetings: how many pre-matched meetings (arranged by staff, Admin › Meetings) the pass includes.
+    meetingRequests: {
+      type: Number,
+      min: 0,
+      max: 500
+    },
+    prematchedMeetings: {
+      type: Number,
+      min: 0,
+      max: 50,
+      default: 0
+    },
     currency: {
       type: String,
       default: "CAD",

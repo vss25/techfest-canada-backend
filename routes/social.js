@@ -1,4 +1,5 @@
 import { PASS_ERRORS, NO_PASS_ERRORS, REACH_ERRORS, canReach } from "../services/passAccess.js";
+import meetingsRouter from "./meetings.js";
 import express from "express";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
@@ -111,6 +112,10 @@ async function requireUser(req, res, next) {
   }
 }
 router.use(requireUser);
+
+/* Meetings (Dec 10 2026, the owner: "match making and meeting setup is the number one USP for us"): requests, slots,
+   recommendations and "Free to meet" by event, in routes/meetings.js; it uses everything requireUser set above. */
+router.use("/meetings", meetingsRouter);
 
 /** 404 for a hidden person's things, the same answer as for something that isn't there. */
 const isShadowed = (req, userId) => !!userId && req.shadow.has(String(userId));

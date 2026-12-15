@@ -68,9 +68,10 @@ test("payloads: url and collapse on every platform", () => {
 /* ---------- settings ---------- */
 
 test("notification settings: everything on until switched off, only booleans saved", () => {
-  assert.deepEqual(PREF_KEYS, ["messages", "comments", "mentions", "likes", "groups", "connections", "announcements", "digestEmail"]);
+  // Dec 10 2026: "meetings" and "meetingEmails" (services/meetings.js).
+  assert.deepEqual(PREF_KEYS, ["messages", "comments", "mentions", "likes", "groups", "connections", "meetings", "meetingEmails", "announcements", "digestEmail"]);
   assert.deepEqual(NOTIFY_PREFS.map((p) => p.label), ["Messages", "Comments and replies", "Mentions", "Likes", "Group and session chats",
-    "Connection requests", "Announcements from TTFC", "Email me a summary of what I missed"]);
+    "Connection requests", "Meeting requests and reminders", "Email me about my meetings", "Announcements from TTFC", "Email me a summary of what I missed"]);
   assert.ok(Object.values(prefsOf({})).every(Boolean));
   assert.equal(prefsOf({ notifyPrefs: { likes: false } }).likes, false);
   assert.equal(wants({ notifyPrefs: { likes: false } }, "likes"), false);

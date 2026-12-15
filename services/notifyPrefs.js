@@ -15,6 +15,9 @@ export const NOTIFY_PREFS = Object.freeze([
   { key: "likes", label: "Likes" },
   { key: "groups", label: "Group and session chats" },
   { key: "connections", label: "Connection requests" },
+  // Dec 10 2026 (services/meetings.js): pushes about meeting requests, answers, changes and the reminder; and their emails.
+  { key: "meetings", label: "Meeting requests and reminders" },
+  { key: "meetingEmails", label: "Email me about my meetings" },
   { key: "announcements", label: "Announcements from TTFC" },
   { key: "digestEmail", label: "Email me a summary of what I missed" },
 ].map((p) => Object.freeze(p)));

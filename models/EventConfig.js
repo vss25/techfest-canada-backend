@@ -83,7 +83,13 @@ const eventConfigSchema = new mongoose.Schema(
       targets: {
         delegates: { type: Number, min: 0, max: 100000, default: null },
         exhibitors: { type: Number, min: 0, max: 10000, default: null }
-      }
+      },
+      // Meetings at this event (Dec 10 2026; staff edit them in Admin › Meetings, PUT /api/admin/meetings/settings).
+      // Always read through services/meetingSlots.js eventMeetingSettings (defaults, cleaning): unset = meetings off,
+      // 20-minute slots, 08:00-18:00 local time on each of the event's days, no places ("to be agreed").
+      // { enabled, slotMinutes, dayStart, dayEnd, days: [{ date, start, end, closed }], places: [{ id, name, capacity }],
+      //   timezone, venue, expiryHours, reminderMinutes }
+      meetings: { type: mongoose.Schema.Types.Mixed, default: undefined }
     }
   },
   {

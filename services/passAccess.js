@@ -90,6 +90,14 @@ export function reachFor(reach, eventKey, slug) {
   return reach?.get(typeKey(eventKey, slug)) || reach?.get(typeKey(MULTI_EVENT_KEY, slug)) || reach?.get(typeKey(DEFAULT_TYPES_KEY, slug)) || "event";
 }
 
+/** The same lookup for the ticket type's meetings (Dec 10 2026): { meetingRequests: number | null (null = the default
+    for a full-access pass), prematched }. Unknown type = the default and no pre-matched meetings. */
+const NO_MEETINGS = Object.freeze({ meetingRequests: 0, prematched: 0 });
+export function meetingsFor(meetings, eventKey, slug) {
+  const m = meetings?.get(typeKey(eventKey, slug)) || meetings?.get(typeKey(MULTI_EVENT_KEY, slug)) || meetings?.get(typeKey(DEFAULT_TYPES_KEY, slug));
+  return { meetingRequests: m ? m.requests : null, prematched: m ? m.prematched : 0 };
+}
+
 /** Is `slug` one of `eventKey`'s ticket types (own, a multi-event pass, or the default Briefing set)? For issuing a pass. */
 export function knownType(types, eventKey, slug) {
   return [eventKey, MULTI_EVENT_KEY, DEFAULT_TYPES_KEY].some((k) => types.has(typeKey(k, slug)));
@@ -107,10 +115,16 @@ export function knownType(types, eventKey, slug) {
 export function buildPassIndex(ticketTypes = [], passes = []) {
   const types = new Map();
   const reach = new Map();
+  // Meetings (Dec 10 2026, services/meetingRules.js): typeKey → { requests: number | null (the default), prematched }.
+  const meetings = new Map();
   for (const t of ticketTypes) {
     if (!t || !t.slug) continue;
     types.set(typeKey(t.eventKey, t.slug), cleanAppAccess(t.appAccess));
     reach.set(typeKey(t.eventKey, t.slug), cleanAppReach(t.appReach));
+    meetings.set(typeKey(t.eventKey, t.slug), {
+      requests: Number.isInteger(t.meetingRequests) && t.meetingRequests >= 0 ? t.meetingRequests : null,
+      prematched: Number.isInteger(t.prematchedMeetings) && t.prematchedMeetings > 0 ? t.prematchedMeetings : 0,
+    });
   }
   const byTicket = new Map();
   const byUser = new Map();
@@ -124,7 +138,7 @@ export function buildPassIndex(ticketTypes = [], passes = []) {
     if (p.refundedAt) { if (id) byTicket.set(id, "refunded"); continue; }
     const old = isOld(p.eventKey);
     const level = old ? "old" : levelFor(types, p.eventKey, p.ticketType);
-    const info = { ticketId: id, level, reach: old ? "event" : reachFor(reach, p.eventKey, p.ticketType), eventKey: eventOf(p.eventKey) };
+    const info = { ticketId: id, level, reach: old ? "event" : reachFor(reach, p.eventKey, p.ticketType), eventKey: eventOf(p.eventKey), ...(old ? NO_MEETINGS : meetingsFor(meetings, p.eventKey, p.ticketType)) };
     if (id) { byTicket.set(id, level); infoByTicket.set(id, info); }
     if (p.claimedBy) {
       const uid = String(p.claimedBy);
@@ -137,7 +151,7 @@ export function buildPassIndex(ticketTypes = [], passes = []) {
       if (email) add(passesByEmail, email, info);
     }
   }
-  return { types, reach, byTicket, byUser, infoByTicket, passesByUser, passesByEmail };
+  return { types, reach, meetings, byTicket, byUser, infoByTicket, passesByUser, passesByEmail };
 }
 
 /**
@@ -148,6 +162,18 @@ export function buildPassIndex(ticketTypes = [], passes = []) {
  *     events: Set of the event keys they hold a pass for, hasPass }
  */
 export function passSummary(user, index) {
+  const list = passList(user, index);
+  if (!list) return null;
+  const level = !list.length ? "none" : list.some((p) => p.level === "full") ? "full" : "view";
+  const reach = level !== "full" ? null : list.some((p) => p.level === "full" && p.reach === "all") ? "all" : "event";
+  // `passes` (Dec 10 2026): each pass that counts, for the per-event meeting rules (services/meetingRules.js).
+  return { level, reach, events: new Set(list.map((p) => p.eventKey).filter(Boolean)), hasPass: list.length > 0, passes: list };
+}
+
+/** Every pass that counts for one account, one entry each: [{ ticketId, level: "old" | "full" | "view", reach, eventKey,
+    meetingRequests, prematched }] (null with no index). Claimed passes, unclaimed ones under their own email, and the
+    tickets on the account; staff-hidden and refunded ones left out. */
+export function passList(user, index) {
   if (!user || !index) return null;
   const seen = new Map();   // ticketId (or a made-up key) → info
   const take = (info, key) => { if (info && info.level !== "refunded" && !seen.has(key)) seen.set(key, info); };
@@ -167,12 +193,10 @@ export function passSummary(user, index) {
     take({
       ticketId: id, level: old ? "old" : levelFor(index.types, t.eventKey, t.type),
       reach: old ? "event" : reachFor(index.reach, t.eventKey, t.type), eventKey: eventOf(t.eventKey),
+      ...(old ? NO_MEETINGS : meetingsFor(index.meetings, t.eventKey, t.type)),
     }, id || `t${i}`);
   });
-  const list = [...seen.values()];
-  const level = !list.length ? "none" : list.some((p) => p.level === "full") ? "full" : "view";
-  const reach = level !== "full" ? null : list.some((p) => p.level === "full" && p.reach === "all") ? "all" : "event";
-  return { level, reach, events: new Set(list.map((p) => p.eventKey).filter(Boolean)), hasPass: list.length > 0 };
+  return [...seen.values()];
 }
 
 /** "view" | "full" | "none" (no pass; Dec 10 2026: treated like view) | null (no index: not decided by passes).
