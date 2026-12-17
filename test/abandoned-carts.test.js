@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CART_CSV_HEAD, cartHasContent, cartRow, cartUpdate, cartValueCents, cartsCsv, cartsFilter, cleanCartSave, cleanCartStatus, cleanEmail,
+  CART_CSV_HEAD, saveFilter, cartHasContent, cartRow, cartUpdate, cartValueCents, cartsCsv, cartsFilter, cleanCartSave, cleanCartStatus, cleanEmail,
   cleanPhone, convertedFilter,
 } from "../services/abandonedCarts.js";
 
@@ -166,4 +166,17 @@ test("a paid order closes its own cart and the booker's other carts for that eve
   assert.deepEqual(f.converted, { $ne: true });
   assert.deepEqual(f.$or, [{ cartId: CART }, { "booker.email": "jane@acme.example", eventKey: "ev-1" }, { orderId: "o1" }]);
   assert.deepEqual(convertedFilter({ cartId: "bad id" , booker: { email: "x" } }), null);
+});
+
+test("a save's number: kept when it is a sensible whole number, else 0; the filter only lets a newer save write", () => {
+  const base = { cartId: "c_0123456789abcdef0123456789abcdef", eventKey: "ttfc-2027-vancouver-briefing" };
+  assert.equal(cleanCartSave({ ...base }).value.seq, 0);
+  assert.equal(cleanCartSave({ ...base, seq: 1797472449123 }).value.seq, 1797472449123);
+  assert.equal(cleanCartSave({ ...base, seq: "12.9" }).value.seq, 12);
+  for (const bad of [-1, 0, "x", {}, 1e16, Infinity, null]) assert.equal(cleanCartSave({ ...base, seq: bad }).value.seq, 0);
+  const v = cleanCartSave({ ...base, seq: 7, booker: { email: "a@b.example" } }).value;
+  assert.equal(cartUpdate(v).clientSeq, 7);
+  assert.equal("clientSeq" in cartUpdate(cleanCartSave(base).value), false);
+  assert.deepEqual(saveFilter(cleanCartSave(base).value), { cartId: base.cartId, converted: { $ne: true } });
+  assert.deepEqual(saveFilter(v).$or.at(-1), { clientSeq: { $lt: 7 } });
 });

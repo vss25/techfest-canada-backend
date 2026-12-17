@@ -80,6 +80,10 @@ export function cleanCartSave(body) {
     .filter((a) => a.firstName || a.lastName || a.email || a.company || a.title);
 
   const step = CART_STEPS.includes(b.step) ? b.step : "tickets";
+  // The website numbers its saves (a clock reading that only goes up), so a save that arrives late never
+  // replaces a newer one. 0 = an older page that doesn't send it: saved as it comes.
+  const n = Math.floor(Number(b.seq));
+  const seq = Number.isFinite(n) && n > 0 && n < 1e15 ? n : 0;
   return {
     ok: true,
     value: {
@@ -88,7 +92,7 @@ export function cleanCartSave(body) {
       booker, attendees,
       srcVisit: text(b.src_visit ?? b.srcVisit, 500),
       srcFirst: text(b.src_first ?? b.srcFirst, 500),
-      step,
+      step, seq,
     },
   };
 }
@@ -130,7 +134,16 @@ export function cartUpdate(v, { existing = null, lines = [], currency = "CAD", u
   if (v.srcVisit) set.srcVisit = v.srcVisit;
   if (v.srcFirst) set.srcFirst = v.srcFirst;
   if (userAgent) set.userAgent = cleanText(userAgent).slice(0, 160);
+  if (v.seq) set.clientSeq = v.seq;
   return set;
+}
+
+/** Which row a save may write to: never a converted cart, and never over a save the website made later
+    (two saves can overlap and arrive out of order; each carries every answer, so the newest one is the whole cart). */
+export function saveFilter(v) {
+  const f = { cartId: v.cartId, converted: { $ne: true } };
+  if (v.seq) f.$or = [{ clientSeq: { $exists: false } }, { clientSeq: null }, { clientSeq: { $lt: v.seq } }];
+  return f;
 }
 
 /* ---------- Admin ---------- */
