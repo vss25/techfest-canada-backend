@@ -59,6 +59,8 @@ const abandonedCartSchema = new mongoose.Schema(
     // The furthest step reached: tickets (picked tickets) → details (typing who's coming) → payment (sent to pay).
     step: { type: String, enum: ["tickets", "details", "payment"], default: "tickets" },
     saves: { type: Number, default: 1 },
+    // The website's number for the last save written (routes/abandonedCarts.js): an older save arriving late is ignored.
+    clientSeq: { type: Number },
     userAgent: { type: String, default: "" }, // first 160 characters
     firstSeenAt: { type: Date, default: Date.now },
     lastSeenAt: { type: Date, default: Date.now },

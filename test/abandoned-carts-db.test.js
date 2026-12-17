@@ -173,6 +173,58 @@ test("typing an email updates the same row; clearing the form later erases nothi
   assert.equal(c.step, "details");
 });
 
+test("saves that overlap and arrive out of order: the newest one stays, a late older one changes nothing", { skip }, async () => {
+  const items = [{ ticketTypeId: String(delegate._id), quantity: 1 }];
+  const typed = (seq, first, last, email) => ({ cartId: id(77), eventKey: EV, items, step: "details", seq,
+    booker: { name: [first, last].filter(Boolean).join(" "), email },
+    attendees: [{ firstName: first, lastName: last, email }] });
+  // What the website sends while someone types first name, last name, email: three saves, each with every answer so far.
+  const a = typed(1000, "Staging", "", "");
+  const b = typed(1001, "Staging", "Tester", "");
+  const c3 = typed(1002, "Staging", "Tester", "staging.tester@example.test");
+  // The newest lands first, the older two after it.
+  await save(c3);
+  await save(b);
+  await save(a);
+  let c = await one(id(77));
+  assert.equal(c.booker.name, "Staging Tester");
+  assert.equal(c.booker.email, "staging.tester@example.test");
+  assert.equal(c.hasContact, true);
+  assert.equal(c.attendees[0].lastName, "Tester");
+  assert.equal(c.clientSeq, 1002);
+  assert.equal(c.saves, 1);
+
+  // All at once, many times over: whatever order they are handled in, the newest is what is kept.
+  for (let round = 0; round < 5; round++) {
+    const n = 2000 + round * 10;
+    await Promise.all([
+      save(typed(n, "Staging", "", "")),
+      save(typed(n + 2, "Staging", "Tester", `round${round}@example.test`)),
+      save(typed(n + 1, "Staging", "Tester", "")),
+    ]);
+    c = await one(id(77));
+    assert.equal(c.booker.email, `round${round}@example.test`);
+    assert.equal(c.clientSeq, n + 2);
+    assert.equal(await M.AbandonedCart.countDocuments({ cartId: id(77) }), 1);
+  }
+
+  // Three first saves of a brand-new cart at once.
+  await Promise.all([
+    save({ ...typed(10, "New", "", ""), cartId: id(78) }),
+    save({ ...typed(12, "New", "Cart", "new.cart@example.test"), cartId: id(78) }),
+    save({ ...typed(11, "New", "Cart", ""), cartId: id(78) }),
+  ]);
+  c = await one(id(78));
+  assert.equal(c.booker.email, "new.cart@example.test");
+  assert.equal(await M.AbandonedCart.countDocuments({ cartId: id(78) }), 1);
+
+  // A page that sends no number (an older copy of the website) still saves, as before.
+  await save({ cartId: id(77), eventKey: EV, items, step: "details", booker: { name: "Staging Tester", email: "later@example.test" }, attendees: [] });
+  c = await one(id(77));
+  assert.equal(c.booker.email, "later@example.test");
+  await M.AbandonedCart.deleteMany({ cartId: { $in: [id(77), id(78)] } });
+});
+
 test("the page closing: sendBeacon's text/plain body is saved too", { skip }, async () => {
   const r = await save(JSON.stringify({ cartId: id(2), eventKey: EV, items: [{ ticketTypeId: String(delegate._id), quantity: 1 }], booker: { email: "omar@globex.example", phone: "+1 604 555 0101" }, step: "details" }), { type: "text/plain;charset=UTF-8" });
   assert.equal(r.status, 200, JSON.stringify(r.body));

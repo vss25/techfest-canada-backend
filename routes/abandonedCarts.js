@@ -8,7 +8,7 @@ import { makeLimiter } from "../services/ticketAccess.js";
 import { isHoneypotFilled } from "../services/brochureDownloads.js";
 import {
   CART_STATUSES, CART_STATUS_LABEL, CART_STEPS, CART_STEP_LABEL, cartHasContent, cartRow, cartUpdate, cartsCsv, cartsFilter,
-  cleanCartSave, cleanCartStatus,
+  cleanCartSave, cleanCartStatus, saveFilter,
 } from "../services/abandonedCarts.js";
 
 /* =========================================================
@@ -24,7 +24,8 @@ import {
              → 200 { ok: true, done: true } this cart already bought: the website starts a new cart id
              → 400 { ok: false, error } · 429 { ok: false }
              One row per cartId (models/AbandonedCart.js). Ticket names and prices are read from the ticket types,
-             never from the request. An empty field never erases a saved one. A bot that fills `_hp` gets
+             never from the request. An empty field never erases a saved one. `seq` (optional, the website's
+             save number) keeps a save that arrives late from replacing a newer one. A bot that fills `_hp` gets
              { ok: true } and nothing is saved. Nothing is emailed to anyone, ever, from here.
 
    The order side (services/abandonedCartStore.js, called from routes/orders.js and services/orderFulfilment.js):
@@ -93,8 +94,10 @@ publicRouter.post("/", express.text({ type: "text/plain", limit: "100kb" }), asy
     const { lines, currency } = await pricedLines(v.items);
     const now = new Date();
     const set = cartUpdate(v, { existing, lines, currency, userAgent: req.headers?.["user-agent"], now });
+    // A save that arrives after a newer one (v.seq, see saveFilter) changes nothing: the newer one has every answer.
+    if (existing && v.seq && Number(existing.clientSeq) >= v.seq) return res.json({ ok: true });
     const run = () => AbandonedCart.updateOne(
-      { cartId: v.cartId, converted: { $ne: true } },
+      saveFilter(v),
       { $set: set, $setOnInsert: { cartId: v.cartId, firstSeenAt: now, status: "new" }, $inc: { saves: 1 } },
       { upsert: true, setDefaultsOnInsert: true },
     );
@@ -102,8 +105,9 @@ publicRouter.post("/", express.text({ type: "text/plain", limit: "100kb" }), asy
       await run();
     } catch (err) {
       if (err?.code !== 11000) throw err;
-      // Two first saves at once, or the cart was converted in between: the second finds the row (or leaves it be).
-      await AbandonedCart.updateOne({ cartId: v.cartId, converted: { $ne: true } }, { $set: set, $inc: { saves: 1 } });
+      // Two first saves at once, the cart was converted in between, or a newer save got there first:
+      // this one finds the row and writes only if it is the newer of the two (or leaves it be).
+      await AbandonedCart.updateOne(saveFilter(v), { $set: set, $inc: { saves: 1 } });
     }
     return res.json({ ok: true });
   } catch (err) {
