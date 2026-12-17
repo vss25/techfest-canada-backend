@@ -53,6 +53,7 @@ import kycRoutes from "./routes/kyc.js";
 import brochureRoutes from "./routes/brochure.js";
 import translateRoutes from "./routes/translate.js";
 import formsRoutes from "./routes/forms.js";
+import { publicRouter as cartSaveRouter, adminRouter as abandonedCartsRouter } from "./routes/abandonedCarts.js"; // abandoned carts: the website's saves + Admin › Sales
 import rsvpRoutes from "./routes/rsvp.js";           // TTFC 2026 RSVPs (website /rsvp, unlinked)
 import { publicRouter as stayUpdatedRouter, adminRouter as waitlistAdminRouter } from "./routes/stayUpdated.js"; // "Stay updated": the TTFC 2027 waitlist
 import agendaRoutes from "./routes/agenda.js";
@@ -206,6 +207,7 @@ app.use("/api/admin/settings", adminSettingsRoutes); // settings registry: GET l
 app.use("/api/admin/staff-activity", staffActivityRoutes); // staff sessions, time, pages, edits: ping / signout (staff), GET (super admin only)
 app.use("/api/admin/audit-log", adminAuditRoutes); // audit log: GET paginated, filter by resource/actor/action (staff only)
 app.use("/api/tickets", ticketsQuoteRoutes); // POST /quote: public price breakdown (read-only; honours pricingAnnounced)
+app.use("/api/orders/cart", cartSaveRouter); // the ticket panel saves the cart as the buyer types (before /api/orders)
 app.use("/api/admin/orders", adminOrdersRoutes); // GET /, POST /:id/void (management only)
 app.use("/api/orders", ordersRoutes); // POST /multi-checkout: multi-attendee orders
 app.use("/api/leads", leadsRoutes);
@@ -253,6 +255,7 @@ app.use("/api/console/purchase-email", purchaseEmailRouter); // the purchase con
 app.use("/api/console/sos", sosStaffRouter);   // Help & SOS inbox: staff and moderators (app or admin sign-in), before the console router
 app.use("/api/console/digest", digestAdminRouter); // "What you missed" emails: switch, test, counts (before the console router)
 app.use("/api/console/unsubscribes", unsubscribesRouter); // Unsubscribed emails: the list, add, resubscribe (before the console router)
+app.use("/api/console/abandoned-carts", abandonedCartsRouter); // Sales › Abandoned carts: the list, CSV, follow-up status (before the console router)
 app.use("/api/console/waitlist", waitlistAdminRouter); // 2027 waitlist: the list, counts, CSV (before the console router)
 app.use("/api/console/sales-event", salesEventRouter); // past participants + this event's sales (before the console router)
 app.use("/api/console/content-calendar", contentCalendarRouter); // content calendar items (before the console router)

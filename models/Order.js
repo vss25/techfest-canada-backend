@@ -86,6 +86,8 @@ const orderSchema = new mongoose.Schema(
     items: { type: [orderItemSchema], default: [] },
     attendees: { type: [orderAttendeeSchema], default: [] },
     amounts: { type: orderAmountsSchema, default: () => ({}) },
+    // The website cart this order came from (Dec 16 2026, models/AbandonedCart.js): paying marks that cart converted.
+    cartId: { type: String },
     // The promo code applied, if any ("" / unset = none).
     promoCode: { type: String, uppercase: true, trim: true },
     // Set once on fulfilment: the code's paid use has been counted

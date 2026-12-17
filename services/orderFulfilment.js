@@ -6,6 +6,7 @@ import TicketType from "../models/TicketType.js";
 import { sendTicketEmail } from "./emailService.js";
 import { effectiveExtras } from "./passExtras.js";
 import { sendOrderInvoiceEmail } from "./orderInvoiceEmail.js";
+import { markCartConverted } from "./abandonedCartStore.js";
 
 /* =========================================================
    Fulfil a paid multi-attendee order (models/Order.js):
@@ -140,6 +141,9 @@ export async function fulfilOrder(order, session = null) {
   const pi = typeof session?.payment_intent === "string" ? session.payment_intent : session?.payment_intent?.id;
   if (pi && !doc.stripePaymentIntentId) doc.stripePaymentIntentId = pi;
   await doc.save();
+
+  // The buyer's website cart is no longer abandoned (Dec 16 2026). Never throws.
+  await markCartConverted(doc);
 
   // ================= EMAILS =================
   // A ticket to each attendee (their own pass, their own inbox)…
