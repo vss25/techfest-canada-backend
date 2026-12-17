@@ -22,6 +22,8 @@ import {
   promoUsageNow
 } from "../services/promoLimits.js";
 import { appReturnUrls } from "./payments.js";
+import { cleanCartId } from "../services/abandonedCarts.js";
+import { noteCheckoutStarted } from "../services/abandonedCartStore.js";
 
 const router = express.Router();
 
@@ -286,8 +288,12 @@ router.post("/multi-checkout", async (req, res) => {
       attendees,
       amounts,
       promoCode: promo ? code : "",
+      // The website's cart (Dec 16 2026): it stops being "abandoned" once this order is paid.
+      ...(cleanCartId(body.cartId) ? { cartId: cleanCartId(body.cartId) } : {}),
       status: "pending"
     });
+    // Not waited for: the cart remembers the buyer got as far as paying.
+    if (order.cartId) noteCheckoutStarted(order);
 
     // ---- Capacity, checked again now the order holds its seats (two buyers at
     //      once could both pass the first check): the later order gives way ----
