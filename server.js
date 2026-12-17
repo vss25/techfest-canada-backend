@@ -47,6 +47,7 @@ import adminAuditRoutes from "./routes/adminAudit.js"; // Admin › Audit log: w
 import staffActivityRoutes from "./routes/staffActivity.js"; // Settings › Staff activity (super admin only)
 import { trackPanelEdits } from "./services/staffActivity.js";
 import ticketsQuoteRoutes from "./routes/ticketsQuote.js"; // POST /api/tickets/quote: the price breakdown before payment
+import adminOrdersRoutes from "./routes/adminOrders.js"; // Admin: list orders, void a free one (management only)
 import ordersRoutes from "./routes/orders.js"; // POST /api/orders/multi-checkout: one booker, N named attendees
 import kycRoutes from "./routes/kyc.js";
 import brochureRoutes from "./routes/brochure.js";
@@ -207,6 +208,7 @@ app.use("/api/admin/staff-activity", staffActivityRoutes); // staff sessions, ti
 app.use("/api/admin/audit-log", adminAuditRoutes); // audit log: GET paginated, filter by resource/actor/action (staff only)
 app.use("/api/tickets", ticketsQuoteRoutes); // POST /quote: public price breakdown (read-only; honours pricingAnnounced)
 app.use("/api/orders/cart", cartSaveRouter); // the ticket panel saves the cart as the buyer types (before /api/orders)
+app.use("/api/admin/orders", adminOrdersRoutes); // GET /, POST /:id/void (management only)
 app.use("/api/orders", ordersRoutes); // POST /multi-checkout: multi-attendee orders
 app.use("/api/leads", leadsRoutes);
 app.use("/api/kyc", kycRoutes);
