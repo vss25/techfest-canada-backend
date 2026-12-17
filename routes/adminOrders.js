@@ -97,7 +97,7 @@ router.post("/:id/void", wrap("VOID", async (req, res) => {
   const claimed = await Order.findOneAndUpdate(
     { _id: order._id, status: { $in: ["paid", "fulfilled"] } },
     { $set: { status: "voided", voidedAt: now, voidedBy: by, voidReason: reason } },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!claimed) {
     const fresh = await Order.findById(order._id).lean();
@@ -119,7 +119,7 @@ router.post("/:id/void", wrap("VOID", async (req, res) => {
   clearPassIndex();
   forgetDirectory();
 
-  recordAudit(req, "void", "order", str(order._id),
+  recordAudit(req, "update", "order", str(order._id),
     `Voided a free order for ${order.eventKey}: ${claimed.items.reduce((n, i) => n + (i.quantity || 0), 0)} ticket(s), ${passes.modifiedCount || 0} pass(es) removed${claimed.promoCode ? `, code ${claimed.promoCode}` : ""}${reason ? ` (${reason})` : ""}`);
   res.json({ order: dto(claimed.toObject()), already: false, passes: passes.modifiedCount || 0, tickets: tickets.modifiedCount || 0 });
 }));
