@@ -100,7 +100,7 @@ const orderSchema = new mongoose.Schema(
     // its passes are marked Attendee.refundedAt and count for nothing.
     status: {
       type: String,
-      enum: ["pending", "paid", "fulfilled", "failed", "refunded"],
+      enum: ["pending", "paid", "fulfilled", "failed", "refunded", "voided"],
       default: "pending",
       index: true
     },
@@ -111,7 +111,12 @@ const orderSchema = new mongoose.Schema(
     refundedAt: { type: Date },
     // What Stripe has refunded so far, in cents (tax included, as Stripe counts it). A partial refund is noted
     // here and removes no access.
-    refundedCents: { type: Number }
+    refundedCents: { type: Number },
+    // "voided" (Dec 16 2026): management voided a free ($0) order (routes/adminOrders.js). It no longer counts as
+    // sold or as a use of its code, and its passes are marked refundedAt like a refund's.
+    voidedAt: { type: Date },
+    voidedBy: { type: String },
+    voidReason: { type: String }
   },
   {
     timestamps: true
