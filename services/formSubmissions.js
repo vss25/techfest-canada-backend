@@ -31,6 +31,14 @@ export const FORMS = {
   sponsor: { label: "Sponsor enquiry", tag: "Sponsor", where: "/sponsor", requireEmail: false },
   partnership: { label: "Institutional partnership enquiry", tag: "Partnership", where: "/partners2026", requireEmail: true, requireMessage: true },
   inquiry: { label: "General enquiry", tag: "Enquiry", where: "Site-wide “Inquire” pop-up", requireEmail: true, requireMessage: true },
+  /* Apply to a roundtable or a case study (Dec 18 2026; rules in services/sessionApply.js): goes to enquire@, the
+     emails open with the event and the session, and the applicant's confirmation repeats what they sent. */
+  session: {
+    label: "Roundtable / case study application", tag: "Session application", where: "An event's agenda, the Apply button",
+    requireEmail: true, requireMessage: true, messageLabel: "Why they are a fit", messageError: "Tell us in a sentence or two why you are a fit.",
+    inbox: "enquire@thetechfestival.com", inboxEnv: "SESSION_INBOX",
+    first: ["event", "session", "sessionType", "sessionTime"], hidden: ["sessionId"], subjectField: "session", confirm: "session",
+  },
 };
 export const FORM_KEYS = Object.keys(FORMS);
 export const isForm = (k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(FORMS, k);
@@ -61,6 +69,8 @@ export const FIELDS_MAX_TOTAL = 12000;
 
 // Nice labels for the extra fields the website sends today; others are worked out from the key.
 const FIELD_LABELS = {
+  event: "Event", session: "Session", sessionType: "Session type", sessionTime: "Session time",
+  alsoInterestedIn: "Also interested in", consent: "Consent",
   preferredRole1: "Preferred role 1", preferredRole2: "Preferred role 2",
   industry: "Industry", experience: "Speaking experience", linkedin: "LinkedIn",
   booth: "Booth", boothSpecs: "Booth size",
@@ -145,7 +155,7 @@ export function validateFormSubmission(form, body) {
   if (!v.name) return fail(b.firstName !== undefined || b.lastName !== undefined ? "firstName" : "name", "Name is required");
   if (cfg.requireEmail && !v.email) return fail("email", "Email is required");
   if (v.email && (v.email.length > MAX_LENGTH.email || !EMAIL_RE.test(v.email))) return fail("email", "Enter a valid email address");
-  if (cfg.requireMessage && !v.message) return fail("message", "Message is required");
+  if (cfg.requireMessage && !v.message) return fail("message", cfg.messageError || "Message is required");
   // Point at the field the visitor actually filled in (name is built from first + last, and vice versa).
   const sent = ["firstName", "lastName", "name"].filter((k) => b[k] !== undefined);
   for (const k of [...sent, "firstName", "lastName", "name"]) {
@@ -192,6 +202,12 @@ export function formsInbox(env = process.env, doc = null) {
     const media = inboxList(env?.MEDIA_INBOX);
     return media.length ? media : [MEDIA_INBOX];
   }
+  // A form with its own inbox (session applications → enquire@; its env name overrides).
+  const own = doc && FORMS[doc.form];
+  if (own && own.inbox) {
+    const mine = inboxList(env?.[own.inboxEnv]);
+    return mine.length ? mine : [own.inbox];
+  }
   const list = inboxList(env?.FORMS_INBOX);
   return list.length ? list : [FORMS_INBOX];
 }
@@ -222,6 +238,10 @@ export function submissionFields(s) {
   const cfg = FORMS[s.form] || {};
   const rows = [];
   const push = (key, label, value, type = "text") => { if (value !== "" && value != null) rows.push({ key, label, value: String(value), type }); };
+  // What the form is about comes first (a session application: the event and the session).
+  const first = cfg.first || [];
+  const skip = new Set([...first, ...(cfg.hidden || [])]);
+  for (const k of first) push(`fields.${k}`, fieldLabel(k), (s.fields || {})[k]);
   const split = s.firstName || s.lastName;
   if (split) {
     push("firstName", "First name", s.firstName);
@@ -231,7 +251,7 @@ export function submissionFields(s) {
   push("phone", "Phone", s.phone);
   push("company", "Company", s.company);
   push("jobTitle", "Job title", s.jobTitle);
-  for (const [k, v] of Object.entries(s.fields || {})) push(`fields.${k}`, fieldLabel(k), v, safeHttpUrl(v) ? "url" : "text");
+  for (const [k, v] of Object.entries(s.fields || {})) if (!skip.has(k)) push(`fields.${k}`, fieldLabel(k), v, safeHttpUrl(v) ? "url" : "text");
   push("message", cfg.messageLabel || "Message", s.message, "long");
   return rows;
 }
@@ -259,7 +279,8 @@ const torontoTime = (d) => new Date(d || Date.now()).toLocaleString("en-CA", {
 export function buildFormEmail(s, { adminUrl = "" } = {}) {
   const cfg = FORMS[s.form] || { label: "Website form", tag: "Form" };
   const who = cleanText(s.name || [s.firstName, s.lastName].filter(Boolean).join(" ")) || cleanText(s.email) || "Someone";
-  const subject = `[${cfg.tag}] ${who}${s.company ? ` (${cleanText(s.company)})` : ""}`.slice(0, 180);
+  const about = cfg.subjectField ? cleanText((s.fields || {})[cfg.subjectField]) : "";
+  const subject = `[${cfg.tag}] ${who}${s.company ? ` (${cleanText(s.company)})` : ""}${about ? ` · ${about}` : ""}`.slice(0, 180);
   const rows = submissionFields(s);
   const received = torontoTime(s.createdAt);
   const meta = [
@@ -332,6 +353,7 @@ export function buildFormConfirmation(s) {
   const email = cleanText(s?.email);
   if (!email || !EMAIL_RE.test(email)) return null;
   const cfg = FORMS[s.form] || { label: "Enquiry" };
+  if (cfg.confirm === "session") return buildSessionConfirmation(s, email);
   const first = cleanText(s.firstName || String(s.name || "").split(/\s+/)[0] || "").slice(0, 60);
   const hello = first ? `Hi ${first},` : "Hello,";
   const what = cfg.label.toLowerCase();
@@ -361,6 +383,54 @@ export function buildFormConfirmation(s) {
   return { to: [email], subject, html, text: lines.join("\n\n"), replyTo: CONFIRM_REPLY_TO };
 }
 
+/* The applicant's copy of a roundtable / case study application (Dec 18 2026, the owner: "the email should go to
+   them… it should tell which event, which session and details of the individual who has applied"). The event and
+   the session come from the website's source (services/sessionApply.js); what the applicant typed is shown as plain
+   escaped text, never as a link. */
+export function buildSessionConfirmation(s, email) {
+  const f = s.fields || {};
+  const first = cleanText(s.firstName || String(s.name || "").split(/\s+/)[0] || "").slice(0, 60);
+  const hello = first ? `Hi ${first},` : "Hello,";
+  const kind = cleanText(f.sessionType) || "session";
+  const title = cleanText(f.session);
+  const subject = `We received your application · ${title}`.slice(0, 180);
+  const intro = `Thanks for applying to join the ${kind.toLowerCase()} below at The Tech Festival Canada. The team reviews every application and will contact you by email. Places are limited, so this is not yet a confirmed place.`;
+  const about = [["Event", f.event], ["Session", title], ["Session type", f.sessionType], ["Time", f.sessionTime]];
+  const yours = [
+    ["Name", cleanText(s.name || [s.firstName, s.lastName].filter(Boolean).join(" "))], ["Email", email], ["Phone", s.phone],
+    ["LinkedIn", f.linkedin], ["Why you are a fit", s.message], ["Also interested in", f.alsoInterestedIn],
+  ];
+  const keep = (rows) => rows.filter(([, v]) => v !== "" && v != null);
+  const outro = `If anything here is wrong, or you didn't send this, reply to this email or write to ${CONFIRM_REPLY_TO}.`;
+  const tr = ([l, v]) => `<tr>
+      <td valign="top" style="padding:8px 12px;border-bottom:1px solid #ece6f7;font:600 13px/1.4 Arial,Helvetica,sans-serif;color:#5b4b7a;width:150px;">${esc(l)}</td>
+      <td valign="top" style="padding:8px 12px;border-bottom:1px solid #ece6f7;font:14px/1.5 Arial,Helvetica,sans-serif;color:#1a1033;word-break:break-word;">${esc(v).replace(/\n/g, "<br>")}</td>
+    </tr>`;
+  const block = (heading, rows) => `<p style="margin:18px 0 6px;font:700 13px/1.4 Arial,Helvetica,sans-serif;letter-spacing:1px;text-transform:uppercase;color:#7a3fd1;">${esc(heading)}</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${keep(rows).map(tr).join("")}</table>`;
+  const html = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f1fa;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f1fa;"><tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;">
+  <tr><td style="background:#0c091f;padding:22px 26px;">
+    <div style="font:800 12px/1.2 Arial,Helvetica,sans-serif;letter-spacing:2px;color:#f5a623;text-transform:uppercase;">The Tech Festival Canada</div>
+    <div style="font:700 20px/1.3 Arial,Helvetica,sans-serif;color:#ffffff;margin-top:6px;">We received your application</div>
+  </td></tr>
+  <tr><td style="padding:24px 26px;font:15px/1.6 Arial,Helvetica,sans-serif;color:#1a1033;">
+    <p style="margin:0 0 14px;">${esc(hello)}</p>
+    <p style="margin:0;">${esc(intro)}</p>
+    ${block("What you applied for", about)}
+    ${block("Your details", yours)}
+    <p style="margin:18px 0 14px;color:#5b4b7a;">${esc(outro)}</p>
+    <p style="margin:0;font-weight:700;">The Tech Festival Canada</p>
+  </td></tr>
+</table></td></tr></table></body></html>`;
+  const lines = (rows) => keep(rows).map(([l, v]) => `${l}: ${v}`).join("\n");
+  const text = [hello, intro, `What you applied for\n${lines(about)}`, `Your details\n${lines(yours)}`, outro, "The Tech Festival Canada"].join("\n\n");
+  return { to: [email], subject, html, text, replyTo: CONFIRM_REPLY_TO };
+}
+
 /** Mongo filter for the admin list: ?form= &status= &q= (name, email, phone, company, job title, message). */
 export function submissionsFilter({ form, status, q } = {}) {
   const filter = {};
@@ -387,6 +457,7 @@ export function summaryOf(s, max = 120) {
     speaker: [s.jobTitle, f.industry].filter(Boolean).join(" · "),
     exhibit: [f.boothSpecs || f.booth].filter(Boolean).join(""),
     sponsor: [s.company, s.jobTitle, f.industry].filter(Boolean).join(" · "),
+    session: [f.session, f.event].filter(Boolean).join(" · "),
   }[s.form] || "";
   const msg = cleanText(s.message);
   const out = [bits, msg].filter(Boolean).join(" — ");

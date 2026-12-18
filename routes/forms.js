@@ -2,10 +2,14 @@ import express from "express";
 import FormSubmission from "../models/FormSubmission.js";
 import { sendFormSubmissionEmail } from "../services/emailService.js";
 import { makeFormSubmitHandler } from "../services/formSubmitHandler.js";
+import { makeSessionLookup, makeSessionPrepare } from "../services/sessionApply.js";
 
 /* =========================================================
    Website forms — mounted at /api/forms
-   POST /api/forms/:form   form = volunteer | speaker | exhibit | sponsor | partnership | inquiry
+   POST /api/forms/:form   form = volunteer | speaker | exhibit | sponsor | partnership | inquiry | session
+     session = apply to a roundtable or a case study (services/sessionApply.js): { name, email, phone?, message,
+       sessionId, eventId?, linkedin?, interests?, consent: true }. Emailed to enquire@ (SESSION_INBOX overrides);
+       the applicant's confirmation names the event and the session and repeats their details.
      { name? | firstName + lastName, email, phone?, company?, jobTitle?, message?,
        fields?: { …anything else the form collects }, page?, referrer?, _hp, elapsedMs }
    ---------------------------------------------------------
@@ -29,6 +33,7 @@ router.post("/:form", makeFormSubmitHandler({
   send: (msg) => sendFormSubmissionEmail(msg),
   // The visitor's short "we received your message" (Nov 26 2026). FORMS_CONFIRM=0 turns it off.
   sendConfirmation: (msg) => sendFormSubmissionEmail(msg),
+  prepare: { session: makeSessionPrepare({ lookup: makeSessionLookup() }) },
   adminUrl: `${site}/admin/form-submissions`,
 }));
 
