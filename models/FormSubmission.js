@@ -8,7 +8,7 @@ import mongoose from "mongoose";
 const str = { type: String, default: "" };
 
 const formSubmissionSchema = new mongoose.Schema({
-  form: { type: String, required: true, enum: ["volunteer", "speaker", "exhibit", "sponsor", "partnership", "inquiry"] },
+  form: { type: String, required: true, enum: ["volunteer", "speaker", "exhibit", "sponsor", "partnership", "inquiry", "session"] },
 
   // Who
   name: str, firstName: str, lastName: str,

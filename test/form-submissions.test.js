@@ -19,7 +19,7 @@ const VOLUNTEER = {
 
 /* ---------- the form list ---------- */
 test("every website form has a label and a subject tag", () => {
-  assert.deepEqual(FORM_KEYS, ["volunteer", "speaker", "exhibit", "sponsor", "partnership", "inquiry"]);
+  assert.deepEqual(FORM_KEYS, ["volunteer", "speaker", "exhibit", "sponsor", "partnership", "inquiry", "session"]);
   for (const k of FORM_KEYS) {
     assert.ok(FORMS[k].label && FORMS[k].tag, k);
   }

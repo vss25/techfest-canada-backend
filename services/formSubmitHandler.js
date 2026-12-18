@@ -29,12 +29,14 @@ const OK = { success: true, message: "Thanks! We received your submission." };
  * @param {(id: any, set: object) => Promise<any>} deps.update    record the email outcome
  * @param {(msg: object) => Promise<{id?: string}>} deps.send     send { to, subject, html, text, replyTo }; throws on failure
  * @param {(msg: object) => Promise<any>} [deps.sendConfirmation] send the visitor's confirmation; omitted = none is sent
+ * @param {Record<string, (v: object, body: object) => Promise<object>>} [deps.prepare]  per form: an extra check after the
+ *        usual ones, answering { ok: true, value } (what is saved) or { ok: false, field, error } (a 400). Never run for bots.
  * @param {object} [deps.env]                                     for FORMS_INBOX
  * @param {object} [deps.ipLimiter] / [deps.emailLimiter]         makeLimiter() instances
  * @param {(p: Promise) => void} [deps.background]                tests await this to see the background email
  */
 export function makeFormSubmitHandler({
-  save, update, send, sendConfirmation = null, env = process.env,
+  save, update, send, sendConfirmation = null, prepare = {}, env = process.env,
   ipLimiter = makeLimiter({ max: 10, windowMs: 15 * 60 * 1000 }),
   emailLimiter = makeLimiter({ max: 5, windowMs: 60 * 60 * 1000 }),
   adminUrl = "",
@@ -78,12 +80,19 @@ export function makeFormSubmitHandler({
         return res.status(400).json({ success: false, message: check.error, field: check.field });
       }
 
-      const v = check.value;
+      let v = check.value;
       const bot = formBotReason(v, body);
       const emailOk = v.email ? emailLimiter.hit(`${form}:${v.email}`) : true;
       if (!ipOk || !emailOk) {
         if (bot) return res.status(201).json(OK);
         return res.status(429).json({ success: false, message: TOO_MANY });
+      }
+
+      // A form's own rules (a session application: the session, consent). Bots skip it and are saved as spam below.
+      if (!bot && Object.prototype.hasOwnProperty.call(prepare, form)) {
+        const extra = await prepare[form](v, body);
+        if (!extra.ok) return res.status(400).json({ success: false, message: extra.error, field: extra.field });
+        v = extra.value;
       }
 
       const userAgent = cleanText(req.headers?.["user-agent"]).slice(0, 300);
