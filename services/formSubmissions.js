@@ -177,12 +177,27 @@ export function validateFormSubmission(form, body) {
 
 /** Why this submission looks like a bot, or "" (same rules as the brochure form). */
 export function formBotReason(v, body = {}) {
-  if (isHoneypotFilled(body)) return "hidden field filled";
+  if (isHoneypotFilled(body)) return HIDDEN_FIELD;
+  return formOtherBotReason(v, body);
+}
+
+export const HIDDEN_FIELD = "hidden field filled";
+
+/** The bot signs other than the hidden field: random text, or filled too fast. */
+export function formOtherBotReason(v, body = {}) {
   const why = botReason({
     firstName: v.firstName || v.name, lastName: v.lastName, company: v.company, jobTitle: v.jobTitle,
   }, body);
   return why.replace("firstName", "first name").replace("lastName", "last name").replace("jobTitle", "job title");
 }
+
+/* Dec 18 2026 (the owner: "ensure the application isn't missed"): three real session applications were saved as
+   spam and never emailed, because browser autofill filled the hidden field. So the hidden field alone no longer
+   silences a submission: the team is still emailed, marked "Possible bot". Any other bot sign stays silent. */
+export const isPossibleBot = (v, body = {}) => isHoneypotFilled(body) && !formOtherBotReason(v, body);
+
+export const POSSIBLE_BOT_NOTE = "Possible bot: this tripped the form's hidden anti-bot field, which a browser's autofill can also do. "
+  + "If it reads like a real person, treat it as one. It is listed under the spam filter in the admin panel, and the sender was not sent a confirmation email.";
 
 /* Media and press (the owner, Nov 30 2026: "media queries should go to marcom@thetechfestival.com"): a Contact
    page message with the Media topic goes to MEDIA_INBOX instead. */
@@ -276,11 +291,11 @@ const torontoTime = (d) => new Date(d || Date.now()).toLocaleString("en-CA", {
  * Every value the visitor typed is escaped; only http(s) links are clickable.
  * @returns {{ subject: string, html: string, text: string, replyTo: string }}
  */
-export function buildFormEmail(s, { adminUrl = "" } = {}) {
+export function buildFormEmail(s, { adminUrl = "", possibleBot = false } = {}) {
   const cfg = FORMS[s.form] || { label: "Website form", tag: "Form" };
   const who = cleanText(s.name || [s.firstName, s.lastName].filter(Boolean).join(" ")) || cleanText(s.email) || "Someone";
   const about = cfg.subjectField ? cleanText((s.fields || {})[cfg.subjectField]) : "";
-  const subject = `[${cfg.tag}] ${who}${s.company ? ` (${cleanText(s.company)})` : ""}${about ? ` · ${about}` : ""}`.slice(0, 180);
+  const subject = `${possibleBot ? "[Possible bot] " : ""}[${cfg.tag}] ${who}${s.company ? ` (${cleanText(s.company)})` : ""}${about ? ` · ${about}` : ""}`.slice(0, 180);
   const rows = submissionFields(s);
   const received = torontoTime(s.createdAt);
   const meta = [
@@ -306,7 +321,8 @@ export function buildFormEmail(s, { adminUrl = "" } = {}) {
   <tr><td style="background:#0d0520;padding:20px 24px;">
     <div style="font:800 12px/1.2 Arial,Helvetica,sans-serif;letter-spacing:2px;color:#f5a623;text-transform:uppercase;">TTFC website · ${esc(cfg.label)}</div>
     <div style="font:700 20px/1.3 Arial,Helvetica,sans-serif;color:#ffffff;margin-top:6px;">${esc(who)}</div>
-  </td></tr>
+  </td></tr>${possibleBot ? `
+  <tr><td style="padding:14px 24px;background:#fff6e0;border-bottom:1px solid #f1dfae;font:13px/1.5 Arial,Helvetica,sans-serif;color:#6b4e00;">${esc(POSSIBLE_BOT_NOTE)}</td></tr>` : ""}
   <tr><td style="padding:8px 10px 0;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
       ${rows.map((f) => tr(f.label, valueHtml(f))).join("\n      ")}
@@ -328,6 +344,7 @@ export function buildFormEmail(s, { adminUrl = "" } = {}) {
   const text = [
     `${cfg.label}: ${who}`,
     "",
+    ...(possibleBot ? [POSSIBLE_BOT_NOTE, ""] : []),
     ...rows.map((f) => (f.type === "long" ? `${f.label}:\n${f.value}` : `${f.label}: ${f.value}`)),
     "",
     ...meta.map(([l, v]) => `${l}: ${v}`),

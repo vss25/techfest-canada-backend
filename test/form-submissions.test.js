@@ -444,7 +444,7 @@ test("only when both the save and the email fail is it a 500, with the fallback 
 
 test("bots are saved as spam and never emailed", async () => {
   const t = setup();
-  const hp = await t.run("volunteer", { ...VOLUNTEER, _hp: "http://bot.example" });
+  const hp = await t.run("volunteer", { ...VOLUNTEER, _hp: "http://bot.example", elapsedMs: 200 });
   const fast = await t.run("volunteer", { ...VOLUNTEER, email: "b@x.io", elapsedMs: 200 }, "2.2.2.2");
   const rnd = await t.run("inquiry", { firstName: "sBjcqBNbVdtgTqNp", lastName: "B", email: "c@x.io", message: "x" }, "3.3.3.3");
   for (const r of [hp, fast, rnd]) assert.equal(r.statusCode, 201);
@@ -452,6 +452,40 @@ test("bots are saved as spam and never emailed", async () => {
   assert.equal(t.sent.length, 0);
   assert.equal(t.saved.length, 3);
   assert.ok(t.saved.every((d) => d.spam === true && d.emailStatus === "blocked" && d.spamReason));
+});
+
+test("only the hidden field tripped: saved as spam, but the team is still emailed, marked Possible bot", async () => {
+  const t = setup();
+  const res = await t.run("volunteer", { ...VOLUNTEER, _hp: "https://autofilled.example", elapsedMs: 20000 });
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.id, undefined); // the same answer a bot gets
+  await t.settle();
+  assert.equal(t.saved.length, 1);
+  assert.equal(t.saved[0].spam, true);
+  assert.equal(t.saved[0].spamReason, "hidden field filled");
+  assert.equal(t.saved[0].emailStatus, "sending");
+  assert.equal(t.sent.length, 1);
+  assert.match(t.sent[0].subject, /^\[Possible bot\] \[/);
+  assert.match(t.sent[0].text, /Possible bot: this tripped/);
+  assert.match(t.sent[0].html, /Possible bot: this tripped/);
+  assert.equal(t.updates[0].set.emailStatus, "sent");
+});
+
+test("the hidden field plus another bot sign stays silent", async () => {
+  const t = setup();
+  await t.run("volunteer", { ...VOLUNTEER, _hp: "x", elapsedMs: 300 });
+  await t.run("inquiry", { firstName: "sBjcqBNbVdtgTqNp", lastName: "B", email: "c@x.io", message: "x", _hp: "x" }, "3.3.3.3");
+  await t.settle();
+  assert.equal(t.sent.length, 0);
+  assert.ok(t.saved.every((d) => d.spam === true && d.emailStatus === "blocked"));
+});
+
+test("an ordinary email carries no Possible bot mark", async () => {
+  const t = setup();
+  await t.run("volunteer", { ...VOLUNTEER, elapsedMs: 20000 });
+  await t.settle();
+  assert.doesNotMatch(t.sent[0].subject, /Possible bot/);
+  assert.doesNotMatch(t.sent[0].text, /Possible bot/);
 });
 
 test("a honeypot hit with junk input gets a quiet 201 and nothing is saved", async () => {
