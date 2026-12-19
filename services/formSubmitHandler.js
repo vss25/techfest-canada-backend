@@ -6,7 +6,8 @@
 
    Order of events:
      1. Validate. Unknown form → 404, bad input → 400.
-     2. Save (FormSubmission). Bots are saved as spam and never emailed.
+     2. Save (FormSubmission). Bots are saved as spam and never emailed, except when the hidden field is the only
+        sign (browser autofill fills it too): still saved as spam, but the team is emailed, marked "Possible bot".
      3. Answer 201 straight away.
      4. Then, in the background, email FORMS_INBOX and record the outcome, and send the visitor a short
         confirmation (deps.sendConfirmation; never for bots; its failure is logged and changes nothing).
@@ -16,7 +17,7 @@
 
 import { makeLimiter } from "./ticketAccess.js";
 import { cleanText } from "./brochureDownloads.js";
-import { validateFormSubmission, formBotReason, isHoneypotFilled, formsInbox, buildFormEmail, buildFormConfirmation } from "./formSubmissions.js";
+import { validateFormSubmission, formBotReason, isPossibleBot, isHoneypotFilled, formsInbox, buildFormEmail, buildFormConfirmation } from "./formSubmissions.js";
 
 export const FALLBACK_EMAIL = "baldeep@thetechfestival.com";
 export const TOO_MANY = `Too many requests. Please try again later or email ${FALLBACK_EMAIL}.`;
@@ -43,9 +44,9 @@ export function makeFormSubmitHandler({
   background = () => {},
   log = console,
 }) {
-  async function deliver(doc) {
+  async function deliver(doc, { possibleBot = false } = {}) {
     const to = formsInbox(env, doc);
-    const mail = buildFormEmail(doc, { adminUrl });
+    const mail = buildFormEmail(doc, { adminUrl, possibleBot });
     try {
       const r = await send({ to, ...mail });
       return { ok: true, set: { emailStatus: "sent", emailTo: to, emailedAt: new Date(), emailId: cleanText(r?.id), emailError: "" } };
@@ -88,11 +89,15 @@ export function makeFormSubmitHandler({
         return res.status(429).json({ success: false, message: TOO_MANY });
       }
 
+      // Only the hidden field was tripped: maybe a person whose browser autofilled it. The team still hears of it.
+      let suspect = !!bot && isPossibleBot(v, body);
+
       // A form's own rules (a session application: the session, consent). Bots skip it and are saved as spam below.
-      if (!bot && Object.prototype.hasOwnProperty.call(prepare, form)) {
+      if ((!bot || suspect) && Object.prototype.hasOwnProperty.call(prepare, form)) {
         const extra = await prepare[form](v, body);
-        if (!extra.ok) return res.status(400).json({ success: false, message: extra.error, field: extra.field });
-        v = extra.value;
+        if (extra.ok) v = extra.value;
+        else if (suspect) suspect = false; // fails the form's own rules too: a plain bot, quiet answer
+        else return res.status(400).json({ success: false, message: extra.error, field: extra.field });
       }
 
       const userAgent = cleanText(req.headers?.["user-agent"]).slice(0, 300);
@@ -100,10 +105,20 @@ export function makeFormSubmitHandler({
       try {
         doc = await save({
           ...v, userAgent, source: "website", status: "new",
-          emailStatus: bot ? "blocked" : "sending", spam: !!bot, spamReason: bot,
+          emailStatus: bot && !suspect ? "blocked" : "sending", spam: !!bot, spamReason: bot,
         });
       } catch (err) {
         log.error?.("FORM SAVE ERROR (emailing anyway):", err?.message || err);
+      }
+
+      // Possible bot: the same quiet answer as any bot, the team's email marked as such, no confirmation to the sender.
+      if (suspect) {
+        res.status(201).json(OK);
+        const job = deliver(doc || { ...v, createdAt: new Date() }, { possibleBot: true })
+          .then(({ set }) => (doc ? update(doc._id, set) : null))
+          .catch((err) => log.error?.("FORM EMAIL STATUS SAVE ERROR:", err?.message || err));
+        background(job);
+        return undefined;
       }
 
       // Bots: saved for review, never emailed.

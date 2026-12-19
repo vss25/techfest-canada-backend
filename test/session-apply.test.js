@@ -225,7 +225,7 @@ test("when the source can't be read the application still goes through with what
 test("a bot is saved as spam, never looked up and never emailed", async () => {
   let looked = 0;
   const t = setup({ lookup: async () => { looked += 1; return { session: ROUND, event: VAN }; } });
-  const res = await t.post({ ...BODY, _hp: "http://spam" });
+  const res = await t.post({ ...BODY, _hp: "http://spam", elapsedMs: 400 });
   assert.equal(res.code, 201);
   assert.equal(looked, 0);
   assert.equal(t.saved[0].spam, true);
@@ -239,4 +239,27 @@ test("other forms are untouched: their inbox, their short confirmation", () => {
   const v = validateFormSubmission("inquiry", { name: "Jane Doe", email: "jane@example.com", message: "Hello" });
   assert.equal(buildFormConfirmation(v.value).subject, "We received your message · The Tech Festival Canada");
   assert.equal(buildFormEmail({ ...v.value, createdAt: new Date() }).subject, "[Enquiry] Jane Doe");
+});
+
+test("an application that only tripped the hidden field (browser autofill) still reaches enquire@, marked Possible bot", async () => {
+  const t = setup();
+  const res = await t.post({ ...BODY, _hp: "https://autofilled.example", elapsedMs: 30000 });
+  assert.equal(res.code, 201);
+  assert.equal(t.saved.length, 1);
+  assert.equal(t.saved[0].spam, true);
+  assert.equal(t.saved[0].fields.session, "Agentic AI and Human Work"); // the session is still looked up
+  assert.equal(t.sent.length, 1);
+  assert.deepEqual(t.sent[0].to, [SESSION_INBOX]);
+  assert.equal(t.sent[0].subject, "[Possible bot] [Session application] Priya Raman · Agentic AI and Human Work");
+  assert.ok(t.sent[0].text.includes("priya@example.com"));
+  assert.equal(t.confirmed.length, 0); // no email to an address a bot may have typed
+});
+
+test("hidden field tripped and filled too fast: saved as spam, nobody emailed", async () => {
+  const t = setup();
+  const res = await t.post({ ...BODY, _hp: "x", elapsedMs: 500 });
+  assert.equal(res.code, 201);
+  assert.equal(t.saved[0].emailStatus, "blocked");
+  assert.equal(t.sent.length, 0);
+  assert.equal(t.confirmed.length, 0);
 });
