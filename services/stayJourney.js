@@ -88,7 +88,7 @@ export const DEFAULT_JOURNEY = Object.freeze([
   stop("Calgary", "June 2027"),
   stop("Toronto", "June 2027"),
   stop("Ottawa", "September 2027"),
-  stop("Toronto", "November 2027", "festival"),
+  stop("Toronto", "October 2027", "festival"),
 ]);
 export const DEFAULT_JOURNEY_JSON = JSON.stringify(DEFAULT_JOURNEY);
 

@@ -21,7 +21,7 @@ test("the default journey: the organiser's order, five one-day briefings then th
     ["June 2027", "Calgary", "briefing"],
     ["June 2027", "Toronto", "briefing"],
     ["September 2027", "Ottawa", "briefing"],
-    ["November 2027", "Toronto", "festival"],
+    ["October 2027", "Toronto", "festival"],
   ]);
   for (const s of DEFAULT_JOURNEY) {
     assert.deepEqual(Object.keys(s), KEYS, "the stored shape");
@@ -67,12 +67,12 @@ test("cityNamed: case, accents and punctuation don't matter; anything else isn't
 test("validateJourney: tidies a good journey into the stored shape (canonical names, fixed keys, extras dropped)", () => {
   const r = validateJourney(JSON.stringify([
     { city: "vancouver", month: "  February   2027 ", pillar: "ai & machine learning", sector: "HEALTHCARE & LIFE SCIENCES", date: "Feb 18", venue: "TBC\nhall", note: "Invite only", extra: "dropped" },
-    { city: "Toronto", month: "November 2027", kind: "Festival" },
+    { city: "Toronto", month: "October 2027", kind: "Festival" },
   ]));
   assert.equal(r.ok, true, r.error);
   assert.deepEqual(r.stops, [
     at("Vancouver", "February 2027", { pillar: "AI & Machine Learning", sector: "Healthcare & Life Sciences", date: "Feb 18", venue: "TBC hall", note: "Invite only" }),
-    at("Toronto", "November 2027", { kind: "festival" }),
+    at("Toronto", "October 2027", { kind: "festival" }),
   ]);
   assert.equal(r.json, JSON.stringify(r.stops));
   // The list itself works too (not only its JSON text).

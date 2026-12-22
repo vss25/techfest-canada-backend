@@ -20,9 +20,9 @@ import { makeLimiter } from "../services/ticketAccess.js";
 /* ---------- the wording ---------- */
 
 test("the page's wording: the organiser's facts only, every piece an app content key (editable in Admin)", () => {
-  assert.equal(STAY_DEFAULTS["stay.hero_title"], "TTFC 2027 · Toronto · November 2027");
+  assert.equal(STAY_DEFAULTS["stay.hero_title"], "TTFC 2027 · Toronto · October 21–22, 2027");
   assert.equal(STAY_DEFAULTS["stay.journey_title"], "TTFC 2027 across Canada");
-  assert.equal(STAY_DEFAULTS["stay.journey_intro"], "Five focused one-day briefings, each on one technology pillar and one sector, lead to two days in Toronto in November 2027. Dates to be announced for every event.");
+  assert.equal(STAY_DEFAULTS["stay.journey_intro"], "Five focused one-day briefings, each on one technology pillar and one sector, lead to two days in Toronto on October 21–22, 2027. Dates are announced as each event is confirmed.");
   assert.equal(STAY_DEFAULTS["stay.journey"], DEFAULT_JOURNEY_JSON, "the journey's default is the organiser's six stops");
   // The 5 × 5 programme, "What to expect", the old events list and the attendee line are gone (the organiser, Oct 23 2026).
   for (const k of ["stay.program_title", "stay.program_intro", "stay.pillars_title", "stay.pillars", "stay.sectors_title", "stay.sectors",
@@ -35,11 +35,11 @@ test("the page's wording: the organiser's facts only, every piece an app content
   // No attendee count anywhere on 2027 material, and no other numbers.
   assert.doesNotMatch(all, /attendees|delegates/i, "no attendee count");
   assert.doesNotMatch(all.replace(/\b2027\b/g, ""), /\d{3,}|\d[\d,+ ]*\s*(attendees|delegates|people|speakers)/i, "no other counts or years");
-  // The only dates the organiser gave are months; every exact date and venue is to be announced.
-  assert.doesNotMatch(all.replace(/\b(February|April|June|September|November) 2027\b/g, ""), /\b(2027-|January|February|March|April|May|June|July|August|September|October|November|December)\b/, "no invented dates");
+  // The organiser's dates: months, and the Flagship's own days (October 21–22, 2027, set Dec 22 2026).
+  assert.doesNotMatch(all.replace(/\b(October|Oct) 21–22, 2027/g, "").replace(/\b(February|April|June|September|October) 2027\b/g, ""), /\b(2027-|January|February|March|April|May|June|July|August|September|October|November|December)\b/, "no invented dates");
   assert.doesNotMatch(all, /Westin|Harbour/i, "no 2027 venue");
-  assert.match(STAY_DEFAULTS["stay.hero_intro"], /Vancouver, Montreal, Calgary, Toronto and Ottawa.*two days in Toronto in November 2027\. Dates to be announced for every event\./);
-  assert.match(STAY_DEFAULTS["stay.email_intro"], /one-day briefings in Vancouver, Montreal, Calgary, Toronto and Ottawa, then The Tech Festival Canada, two days in Toronto in November 2027\. Dates to be announced/);
+  assert.match(STAY_DEFAULTS["stay.hero_intro"], /Vancouver, Montreal, Calgary, Toronto and Ottawa.*two days in Toronto on October 21–22, 2027\. Dates are announced as each event is confirmed\./);
+  assert.match(STAY_DEFAULTS["stay.email_intro"], /one-day briefings in Vancouver, Montreal, Calgary, Toronto and Ottawa, then The Tech Festival Canada, two days in Toronto on October 21–22, 2027\. Dates are announced/);
   assert.ok(STAY_DEFAULTS["stay.seo_description"].length <= 160, "fits a search result");
   assert.equal(DEFAULT_MESSAGE, "Thank you for your interest. Someone from our team will reach out.");
   // Every key is in CONTENT_KEYS (GET /api/app/content, Admin's editor) with this default; the texts save as plain text.
@@ -286,7 +286,7 @@ test("the confirmation: the subject, their ticks in the page's words (or Attendi
   assert.equal(e.link, PAGE_URL);
   assert.equal(PAGE_URL, "https://www.thetechfestival.com/stay-updated");
   assert.match(e.html, />You&#39;re on the TTFC 2027 waitlist\.</);
-  assert.match(e.html, /Thank you for your interest in TTFC 2027: one-day briefings in Vancouver, Montreal, Calgary, Toronto and Ottawa, then The Tech Festival Canada, two days in Toronto in November 2027\. Dates to be announced for every event\./);
+  assert.match(e.html, /Thank you for your interest in TTFC 2027: one-day briefings in Vancouver, Montreal, Calgary, Toronto and Ottawa, then The Tech Festival Canada, two days in Toronto on October 21–22, 2027\. Dates are announced as each event is confirmed\./);
   assert.ok(e.html.indexOf(">Sponsorship<") < e.html.indexOf(">Bringing a delegation<"), "both ticks, in order");
   assert.match(e.html, />Someone from our team will reach out\.</);
   assert.match(e.html, /href="https:\/\/www\.thetechfestival\.com\/stay-updated"/);
@@ -312,7 +312,7 @@ test("the confirmation: the subject, their ticks in the page's words (or Attendi
   assert.match(custom.html, /<title>Thanks &lt;3<\/title>/);
   assert.match(custom.html, />A booth</);
   assert.match(custom.html, />We&#39;ll call you\.</);
-  assert.match(custom.html, /Dates to be announced for every event/, "an empty field uses the default");
+  assert.match(custom.html, /Dates are announced as each event is confirmed/, "an empty field uses the default");
   // The sender's postal address (MAIL_POSTAL_ADDRESS, as in the campaign footer), escaped; "Toronto" without one.
   const addr = buildWaitlistEmail({ postal: "Example Org <Inc>, 1 Example St, Toronto, ON" });
   assert.match(addr.html, /The Tech Festival Canada &middot; Example Org &lt;Inc&gt;, 1 Example St, Toronto, ON &middot;/);

@@ -318,7 +318,7 @@ test("the confirmation's preview for staff, and the wording in GET /api/app/cont
   assert.match(p.body.html, /\/api\/unsubscribe\/preview/);
   const c = await call("GET", "/api/app/content");
   assert.equal(c.status, 200);
-  assert.equal(c.body["stay.hero_title"], "TTFC 2027 · Toronto · November 2027");
+  assert.equal(c.body["stay.hero_title"], "TTFC 2027 · Toronto · October 21–22, 2027");
   assert.equal(c.body["stay.thanks"], THANKS);
   assert.equal(c.body["stay.field_name"], "Your name");
   assert.equal(c.body["stay.field_company"], "Company or organisation");
@@ -335,7 +335,7 @@ test("the 2027 journey: any staff saves it through app content (checked and tidi
   // Staff (not management) can save it, like the page's other words.
   const stops = [
     { city: "vancouver", month: "February 2027", kind: "briefing", pillar: "AI & Machine Learning", sector: "Healthcare & Life Sciences", date: "", venue: "", note: "" },
-    { city: "Toronto", month: "November 2027", kind: "festival", pillar: "", sector: "", date: "", venue: "", note: "Two days" },
+    { city: "Toronto", month: "October 2027", kind: "festival", pillar: "", sector: "", date: "", venue: "", note: "Two days" },
   ];
   const ok = await put(sam, JSON.stringify(stops));
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
