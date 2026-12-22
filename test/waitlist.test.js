@@ -35,8 +35,8 @@ test("the page's wording: the organiser's facts only, every piece an app content
   // No attendee count anywhere on 2027 material, and no other numbers.
   assert.doesNotMatch(all, /attendees|delegates/i, "no attendee count");
   assert.doesNotMatch(all.replace(/\b2027\b/g, ""), /\d{3,}|\d[\d,+ ]*\s*(attendees|delegates|people|speakers)/i, "no other counts or years");
-  // The organiser's dates: months, and the Flagship's own days (October 21–22, 2027, set Dec 22 2026).
-  assert.doesNotMatch(all.replace(/\b(October|Oct) 21–22, 2027/g, "").replace(/\b(February|April|June|September|October) 2027\b/g, ""), /\b(2027-|January|February|March|April|May|June|July|August|September|October|November|December)\b/, "no invented dates");
+  // The organiser's dates: months, and the Flagship's own days (October 21–22, 2027, set Dec 22 2026) and Vancouver's (March 30, 2027).
+  assert.doesNotMatch(all.replace(/\b(October|Oct) 21–22, 2027/g, "").replace(/\bMarch 30, 2027/g, "").replace(/\b(March|April|June|September|October) 2027\b/g, ""), /\b(2027-|January|February|March|April|May|June|July|August|September|October|November|December)\b/, "no invented dates");
   assert.doesNotMatch(all, /Westin|Harbour/i, "no 2027 venue");
   assert.match(STAY_DEFAULTS["stay.hero_intro"], /Vancouver, Montreal, Calgary, Toronto and Ottawa.*two days in Toronto on October 21–22, 2027\. Dates are announced as each event is confirmed\./);
   assert.match(STAY_DEFAULTS["stay.email_intro"], /one-day briefings in Vancouver, Montreal, Calgary, Toronto and Ottawa, then The Tech Festival Canada, two days in Toronto on October 21–22, 2027\. Dates are announced/);

@@ -16,7 +16,7 @@ const at = (city, month, extra = {}) => ({ city, month, kind: "briefing", pillar
 
 test("the default journey: the organiser's order, five one-day briefings then the festival in Toronto, all to be announced", () => {
   assert.deepEqual(DEFAULT_JOURNEY.map((s) => [s.month, s.city, s.kind]), [
-    ["February 2027", "Vancouver", "briefing"],
+    ["March 2027", "Vancouver", "briefing"],
     ["April 2027", "Montreal", "briefing"],
     ["June 2027", "Calgary", "briefing"],
     ["June 2027", "Toronto", "briefing"],
@@ -25,7 +25,8 @@ test("the default journey: the organiser's order, five one-day briefings then th
   ]);
   for (const s of DEFAULT_JOURNEY) {
     assert.deepEqual(Object.keys(s), KEYS, "the stored shape");
-    assert.deepEqual([s.pillar, s.sector, s.date, s.venue, s.note], ["", "", "", "", ""], "focus, date and venue to be announced");
+    // Vancouver's day is fixed (March 30, 2027); every other date, and every focus and venue, is to be announced.
+    assert.deepEqual([s.pillar, s.sector, s.date, s.venue, s.note], ["", "", s.city === "Vancouver" ? "March 30, 2027" : "", "", ""], "focus, date and venue to be announced");
   }
   assert.equal(DEFAULT_JOURNEY_JSON, JSON.stringify(DEFAULT_JOURNEY));
   assert.equal(validateJourney(DEFAULT_JOURNEY_JSON).json, DEFAULT_JOURNEY_JSON, "the default saves as it is");

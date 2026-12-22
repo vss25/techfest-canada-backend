@@ -79,11 +79,11 @@ const FIELD_WORD = Object.freeze({ month: "month", date: "date", venue: "venue",
 /** A saved journey can't be longer than this (12 stops at their longest fit easily). */
 const MAX_INPUT = 20000;
 
-const stop = (city, month, kind = "briefing") => Object.freeze({ city, month, kind, pillar: "", sector: "", date: "", venue: "", note: "" });
+const stop = (city, month, kind = "briefing", date = "") => Object.freeze({ city, month, kind, pillar: "", sector: "", date, venue: "", note: "" });
 /** The organiser's journey (Oct 23 2026): five one-day briefings, then the festival in Toronto. Focus, dates and
-    venues to be announced. */
+    venues to be announced, except Vancouver's day: March 30, 2027 (Dec 22 2026, the owner; it was "February 2027"). */
 export const DEFAULT_JOURNEY = Object.freeze([
-  stop("Vancouver", "February 2027"),
+  stop("Vancouver", "March 2027", "briefing", "March 30, 2027"),
   stop("Montreal", "April 2027"),
   stop("Calgary", "June 2027"),
   stop("Toronto", "June 2027"),

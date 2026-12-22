@@ -96,7 +96,7 @@ export const MAX_EARLIER = 5;
 
 /* ---------- the wording (app content keys) ----------
    Plain text. Empty = the default here. Mirrored in the website's src/lib/stayUpdated.js for when the API can't be
-   reached. The facts are the organiser's (Oct 23 2026): five one-day briefings (February Vancouver, April Montreal,
+   reached. The facts are the organiser's (Oct 23 2026): five one-day briefings (March Vancouver, April Montreal,
    June Calgary and Toronto, September Ottawa), each on one technology pillar and one sector, then the festival in
    Toronto, two days on October 21–22, 2027; dates announced as each event is confirmed; no attendee count on 2027 material.
    The journey itself is stay.journey (services/stayJourney.js: a JSON list of stops, edited in Admin › Sales &
