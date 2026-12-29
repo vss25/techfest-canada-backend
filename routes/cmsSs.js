@@ -4,7 +4,7 @@ import { AdminAudit } from "../models/Admin.js";
 import SsCmsChange from "../models/SsCmsChange.js";
 import { draftId, publishedId, publishedFromDraft } from "../services/cmsDrafts.js";
 import { applyPatch, changedFields, cleanDoc, newDocId, overlayChanges, strongRefs, weakRefs, withAssetUrls } from "../services/cmsWorkflow.js";
-import { SS_CMS_TYPES, SS_SINGLETONS, SS_TYPE_MIN_ROLE, SS_REVALIDATE_TYPES, TYPE_LABELS_SS, ssMissingRequired, ssPatch } from "../services/ssCmsSchema.js";
+import { SS_CMS_TYPES, SS_SINGLETONS, SS_TYPE_MIN_ROLE, SS_WRITER_READABLE, SS_REVALIDATE_TYPES, TYPE_LABELS_SS, ssMissingRequired, ssPatch } from "../services/ssCmsSchema.js";
 import { ssMutate, ssQuery, ssSanityConfig, ssUploadImage, SanityNotConfigured } from "../services/ssSanity.js";
 import { revalidateSite } from "../services/ssRevalidate.js";
 
@@ -131,13 +131,14 @@ function knownType(req, res, next) {
   next();
 }
 
-/* The list. Writers: stories only (the published ones, plus their own unsent work with ?drafts=1). */
+/* The list. Writers: published stories, sections and authors (the story editor's pickers; ?drafts=1 adds a
+   writer's own unsent stories only, never others' unsent sections or authors); every other type is editor+. */
 router.get("/:type", knownType, async (req, res) => {
   const { type } = req.params;
-  if (type !== "story" && !ssAtLeast(req, "editor")) return forbidden(res, "editor");
+  if (!ssAtLeast(req, "editor") && !SS_WRITER_READABLE.includes(type)) return forbidden(res, "editor");
   try {
     const published = (await ssQuery(`*[_type == $type && !(_id in path("drafts.**"))] | order(coalesce(publishedAt, _updatedAt) desc)`, { type })) || [];
-    if (req.query.drafts !== "1") return res.json(published.map(withUrls));
+    if (req.query.drafts !== "1" || (type !== "story" && !ssAtLeast(req, "editor"))) return res.json(published.map(withUrls));
     const rows = await SsCmsChange.find({ type }).lean();
     const mine = ssAtLeast(req, "editor") ? rows : rows.filter((r) => r.ownerId === String(req.user._id));
     const stagedIds = new Set(mine.filter((r) => r.stagedAt).map((r) => r.docId));

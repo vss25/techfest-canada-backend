@@ -1,9 +1,13 @@
 // server.js
+// StartupStory demo mode (SS_DEMO=1, a staging server on fake data): checked, and the environment made safe, before any
+// other module loads (services/ssDemoBoot.js). Unset: DEMO is false and nothing changes.
+import { DEMO } from "./services/ssDemoBoot.js";
 import dotenv from "dotenv";
 // TTFC_IMPORT_ONLY=1: a test imports this file for the app alone (test/volunteer-panel-db.test.js walks every route):
 // no .env, no database, no jobs, no listening. Unset (production, npm start, npm run dev): everything as always.
 const IMPORT_ONLY = process.env.TTFC_IMPORT_ONLY === "1";
-if (!IMPORT_ONLY) dotenv.config();
+// Demo mode never reads .env (it could hold the real MONGO_URI and keys): its environment is the server's own.
+if (!IMPORT_ONLY && !DEMO) dotenv.config();
 import express from "express";
 import mongoose from "mongoose";
 import { startPriceScheduler } from "./services/scheduledPrices.js";
@@ -307,7 +311,18 @@ app.get("/", (req, res) => {
 // Reads from the primary whatever MONGO_URI says (options here win over the URI's), so a post, comment or message
 // someone just wrote is always found by the next request (no read-after-write gap on a lagging secondary).
 // Not when a test imports this file for the app alone (IMPORT_ONLY, above).
-if (!IMPORT_ONLY) mongoose
+// Demo mode (SS_DEMO=1): an in-memory MongoDB, the fake data, and StartupStory's own minute job only (services/ssDemo.js).
+if (!IMPORT_ONLY && DEMO) startDemo().catch((err) => { console.error("❌ Demo mode failed to start:", err?.message || err); process.exit(1); });
+async function startDemo() {
+  const { startDemoMongo, seedDemo } = await import("./services/ssDemo.js");
+  const db = await startDemoMongo();
+  await mongoose.connect(db.uri, { readPreference: "primary" });
+  console.log("✅ MongoDB connected (demo, in memory)");
+  await seedDemo({ password: process.env.SS_DEMO_PASSWORD });
+  startSsJobs();
+}
+
+if (!IMPORT_ONLY && !DEMO) mongoose
   .connect(process.env.MONGO_URI, { readPreference: "primary" })
   .then(() => {
     console.log("✅ MongoDB connected"); repairStripeSyncOnce(); startPriceScheduler();

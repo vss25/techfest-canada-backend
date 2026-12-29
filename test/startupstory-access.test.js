@@ -202,7 +202,7 @@ test("every editor- or admin-only /api/console/ss route refuses a writer (and th
   for (const k of ["patch /api/console/ss/submissions/:id", "get /api/console/ss/placements", "post /api/console/ss/placements", "patch /api/console/ss/placements/:id",
     "delete /api/console/ss/placements/:id", "post /api/console/ss/placement-types", "patch /api/console/ss/placement-types/:key", "get /api/console/ss/staff",
     "post /api/console/ss/staff/invite", "patch /api/console/ss/staff/:id", "delete /api/console/ss/startups/:id", "delete /api/console/ss/funding/:id",
-    "put /api/console/ss/taxonomy", "post /api/console/ss/startups/import", "post /api/console/ss/seed", "delete /api/console/ss/interviews/:id"]) {
+    "put /api/console/ss/taxonomy", "post /api/console/ss/startups/import", "post /api/console/ss/seed", "delete /api/console/ss/interviews/:id", "get /api/console/ss/staff/options"]) {
     assert.ok(keys.has(k), `not ranked: ${k}`);
   }
   const failures = [];
@@ -222,7 +222,7 @@ test("/api/cms-ss: writers can't stage, publish, unpublish, delete, see the chan
   const token = tokenFor(ID.writer);
   const id = "story-abc123";
   for (const [m, p] of [["GET", "/api/cms-ss/changes"], ["POST", `/api/cms-ss/story/${id}/stage`], ["POST", `/api/cms-ss/story/${id}/publish`],
-    ["POST", `/api/cms-ss/story/${id}/unpublish`], ["DELETE", `/api/cms-ss/story/${id}`], ["GET", "/api/cms-ss/author"], ["GET", "/api/cms-ss/ssHome/ssHome"],
+    ["POST", `/api/cms-ss/story/${id}/unpublish`], ["DELETE", `/api/cms-ss/story/${id}`], ["GET", "/api/cms-ss/hubCell"], ["GET", "/api/cms-ss/ssSettings"], ["GET", "/api/cms-ss/ssHome/ssHome"],
     ["POST", "/api/cms-ss/section"], ["POST", "/api/cms-ss/hubCell"], ["PATCH", "/api/cms-ss/ssSettings/ssSettings"], ["POST", "/api/cms-ss/ssHome/ssHome/publish"]]) {
     const res = await call(m, p, { token, body: { title: "x" } });
     assert.equal(res.status, 403, `${m} ${p} → ${res.status} ${res.text.slice(0, 80)}`);
@@ -239,6 +239,17 @@ test("/api/cms-ss: writers can't stage, publish, unpublish, delete, see the chan
 });
 
 /* ---------- 4. what comes back ---------- */
+
+test("/api/cms-ss: writers may list published sections and authors (the story editor's pickers), not their unsent work", async () => {
+  for (const p of ["/api/cms-ss/section", "/api/cms-ss/author?drafts=1"]) {
+    const res = await call("GET", p, { token: tokenFor(ID.writer) });
+    assert.notEqual(res.body?.code, "ss_role", p);
+  }
+  const asked = outside.splice(0);
+  assert.equal(asked.length, 2, "both went to Sanity (no network here)");
+  assert.ok(asked.every((u) => u.startsWith("https://jqlny6yt.api.sanity.io/")), asked.join(" "));
+  assert.ok(asked.every((u) => decodeURIComponent(u).replace(/\+/g, " ").includes('!(_id in path("drafts.**"))')), "published documents only");
+});
 
 test("writers' leads: their own only, never dealSize; editors see it", async () => {
   const seen = [];
@@ -297,6 +308,7 @@ test("public startup routes: whitelisted fields only, featured first, cached", a
     assert.equal(one.status, 200);
     assert.deepEqual(one.body.placements, [{ typeKey: "featured-profile", targetType: "startup", targetId: "zed", sponsorName: "", label: { en: "Featured", fr: "En vedette" } }]);
     assert.equal(one.body.rounds.length, 1);
+    assert.equal(one.body.rounds[0].startup.slug, "zed", "a profile's rounds carry their startup, as /funding's do (the site's FundingTable links it)");
     for (const res of [list, one]) {
       for (const leak of ["@", "claimedBy", "Sam Staff", "createdBy", "paid by card", "leadId", "personId", "nameKey", "submission"]) assert.ok(!res.text.includes(leak), `leaked ${leak}`);
     }

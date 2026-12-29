@@ -75,7 +75,9 @@ export const SS_CMS_FIELDS = {
     leadStory: ref, rail: refs, featuredCells: { kind: "strings", maxItems: 25, values: CELL_IDS }, heardAroundWorld: refs, founderFirst: refs,
   },
   ssSettings: {
-    title: str(120), description: str(400), descriptionFr: str(400), nav: links, footerLinks: links, social: links,
+    title: str(120), description: str(400), descriptionFr: str(400), nav: links, footerLinks: links,
+    // The site's Sanity schema (startupstory-web sanity/schemaTypes/ssSettings.ts) and the panel: one URL per network.
+    social: { kind: "obj", fields: { linkedin: { kind: "url" }, x: { kind: "url" }, instagram: { kind: "url" }, youtube: { kind: "url" } } },
     ttfcEvent: { kind: "obj", fields: { name: str(160), dates: str(80), city: str(80), url: { kind: "href" } } },
   },
 };
@@ -85,6 +87,8 @@ export const SS_CMS_TYPES = Object.keys(SS_CMS_FIELDS);
 export const SS_SINGLETONS = { ssHome: "The homepage", ssSettings: "The site settings" };
 /** Fields only the backend writes. */
 export const SS_BACKEND_ONLY = { story: ["placementTypeKey", "sponsorName"] };
+/** Types a writer may list (published only): the story editor's section and author pickers. */
+export const SS_WRITER_READABLE = ["story", "section", "author"];
 /** Who may save a type: stories are any writer's (their own, editors any); everything else editors and up. */
 export const SS_TYPE_MIN_ROLE = { story: "writer", author: "editor", section: "editor", hubCell: "editor", ssHome: "editor", ssSettings: "editor" };
 /** Publishing a story or hub cell tells the site to rebuild that page (services/ssRevalidate.js). */

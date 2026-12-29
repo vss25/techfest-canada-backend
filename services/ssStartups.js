@@ -238,6 +238,7 @@ export function leadView(l, role) {
   const out = { id: String(l._id), leadName: l.leadName || "", companyName: l.companyName || "", email: l.email || "", website: l.website || "", city: l.city || "",
     ssStage: l.ssStage || "new", source: l.source || "", startupId: l.startupId ? String(l.startupId) : null, offeringKeys: l.offeringKeys || [],
     assignedTo: l.assignedTo || null, assignedToName: l.assignedToName || null, followUpDate: l.followUpDate || "", notes: l.notes || "",
+    contactLog: (Array.isArray(l.contactLog) ? l.contactLog : []).slice(-50).map((c) => ({ date: c?.date || "", method: c?.method || "", notes: c?.notes || "" })),
     createdAt: l.createdAt || null, updatedAt: l.updatedAt || null };
   if (role !== "writer") out.dealSize = Number(l.dealSize) || 0;
   return out;

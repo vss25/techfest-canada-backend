@@ -62,6 +62,10 @@ WAITLIST_INBOX          # default enquire@thetechfestival.com (comma-separate fo
 # Optional — "New ticket" emails to the organisers
 PURCHASE_ALERT_TO       # default vishwa@, lubna@, shweta@ and baldeep@thetechfestival.com (comma-separate for several)
 
+# Optional — StartupStory demo mode (a separate staging service ONLY; docs/startupstory.md "Demo mode")
+SS_DEMO               # "1": in-memory MongoDB, fake data, no email / payments / outbound services. Refuses to start if MONGO_URI is set
+SS_DEMO_PASSWORD      # required with SS_DEMO=1 (≥ 10 chars): the demo accounts' password. Env only, never commit it
+
 # Optional — Web Push for the web app (both or neither). Unset = a pair made once and kept in MongoDB (no setup)
 VAPID_PUBLIC_KEY
 VAPID_PRIVATE_KEY

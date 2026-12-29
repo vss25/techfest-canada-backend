@@ -316,6 +316,14 @@ test("the portableText field kind: block shape, allowed styles and blocks, link 
   assert.equal(toSanityPatch("speaker", { name: "Ada" }, { creating: false }).set.name, "Ada");
 });
 
+test("ssSettings.social is one URL per network, as the site's Sanity schema and the panel have it", () => {
+  const p = ssPatch("ssSettings", { social: { linkedin: "linkedin.com/company/startupstory", x: "https://x.com/startupstory", instagram: "" } }, { draft: true });
+  assert.ok(!p.error);
+  assert.deepEqual(p.set.social, { linkedin: "https://linkedin.com/company/startupstory", x: "https://x.com/startupstory" });
+  assert.equal(ssPatch("ssSettings", { social: {} }, { draft: true }).unset.includes("social"), true);
+  assert.match(ssPatch("ssSettings", { social: [{ label: "LinkedIn", href: "https://linkedin.com" }] }, { draft: true }).error, /social/);
+});
+
 /* ---------- public whitelists ---------- */
 
 const SECRET_STARTUP = {
@@ -360,6 +368,8 @@ test("public whitelists: cards and profiles carry only the listed fields: no ema
 test("writers never get dealSize; only admins set it", () => {
   const lead = { _id: "64b0000000000000000000e1", leadName: "Ada", dealSize: 4800, ssStage: "proposal", brand: "startupstory" };
   assert.equal("dealSize" in leadView(lead, "writer"), false);
+  assert.deepEqual(leadView({ ...lead, contactLog: [{ date: "2026-12-29", method: "Note", notes: "Eda: called", _id: "x" }] }, "writer").contactLog,
+    [{ date: "2026-12-29", method: "Note", notes: "Eda: called" }]);
   assert.equal(leadView(lead, "editor").dealSize, 4800);
   assert.equal(cleanLeadPatch({ dealSize: 10 }, "writer").status, 403);
   assert.equal(cleanLeadPatch({ dealSize: 10 }, "editor").status, 403);

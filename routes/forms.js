@@ -52,7 +52,7 @@ router.post(`/${SS_FEATURE_FORM}`, makeSsFeatureHandler({
   createLead: (doc) => Lead.create(doc),
   send: (msg) => ssEmailDeps.send(msg),
   inbox: () => ssInbox(),
-  adminUrl: `${site}/admin/startupstory/submissions`,
+  adminUrl: `${site}/admin/ss/submissions`,
 }));
 
 router.post("/:form", makeFormSubmitHandler({

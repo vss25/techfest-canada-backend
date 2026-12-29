@@ -563,6 +563,14 @@ router.get("/staff", admin, wrap(async (req, res) => {
   res.json({ items, total: items.length, page: 1, pages: 1 });
 }));
 
+/* Who a lead can be assigned to (editor+): StartupStory accounts and TTFC staff, id and name only (GET /staff, with
+   emails and roles, stays admin-only). */
+router.get("/staff/options", editor, wrap(async (req, res) => {
+  const rows = await User.find({ $or: [{ role: BRAND_ROLE, brand: SS_BRAND }, { role: "admin" }], banned: { $ne: true } }).select("name").lean();
+  const items = rows.map((u) => ({ id: String(u._id), name: u.name || "" })).filter((u) => u.name).sort((a, b) => a.name.localeCompare(b.name));
+  res.json({ items });
+}));
+
 /* Invite a writer, editor or admin: a StartupStory account (role "brand", brand "startupstory"), then the staff
    panel's password link (as for TTFC staff: services/passwordReset.js), in a StartupStory email. Accounts that
    already exist for something else (TTFC staff, volunteers, ON:SITE, attendees) are left alone: 409. */

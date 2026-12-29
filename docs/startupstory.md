@@ -62,6 +62,37 @@ No secret is logged: errors log the error's name or status only.
 7. **Site revalidation.** Set `SS_SITE_URL` and `SS_REVALIDATE_SECRET` (same value on Vercel). After a publish the
    backend POSTs `{SS_SITE_URL}/api/revalidate` with header `x-revalidate-secret` and `{ type, slug }`.
 
+## Demo mode (a staging server on fake data)
+
+`SS_DEMO=1` turns the backend into a self-contained StartupStory demo (services/ssDemo.js, services/ssDemoBoot.js,
+test/startupstory-demo.test.js). It is for a separate staging service only, never the production one.
+
+- **Refuses to start** (exit 1) when `MONGO_URI` is set, or when `SS_DEMO_PASSWORD` is missing or shorter than 10
+  characters. `.env` is never read in demo mode: put the variables in the service's own environment.
+- **Database:** an in-memory MongoDB (`mongodb-memory-server-core`, optional dependency; WiredTiger cache 0.25 GB for
+  a 512 MB instance). Everything is reset on every restart. `npm run demo:prepare` downloads the `mongod` binary into
+  `.cache/` (put it in the build command so boots don't download it).
+- **Seeded on boot:** the 5x5, the six placement types, 30 fictional startups ("… (demo)", `*.example.com`) over 10
+  provinces and the 5x5 (ai-health has several), 15 funding rounds, 10 Get featured submissions with their leads in
+  every stage, 6 placements (live, scheduled, awaiting payment), one drafted interview with a transcript, two unsent
+  stories and five Daily Story subscribers.
+- **Accounts** (password = `SS_DEMO_PASSWORD`): `admin@demo.startupstory.ca` (StartupStory admin),
+  `editor@demo.startupstory.ca`, `writer@demo.startupstory.ca`, and `staff@demo.startupstory.ca` (TTFC staff, not
+  management: a StartupStory admin through the staff route).
+- **Nothing goes out.** Only StartupStory's minute job runs (no TTFC jobs or migrations). Keys for Stripe, Explee,
+  Apify, APNs, FCM, web push, Gemini, DeepCleer, the Muse bridge, LinkedIn, Wallet and TTFC's Sanity are removed or
+  faked; `fetch` and `http(s).request` refuse every host except localhost, StartupStory's Sanity project (reads), the
+  `SS_SITE_URL` host (revalidation), MongoDB's binary download, and AssemblyAI / Anthropic only when their keys are
+  set. Email is never sent: each one is logged as `[demo] email NOT sent: to=… subject=…`.
+- **Sanity:** `SS_SANITY_WRITE_TOKEN` is dropped unless `SS_SANITY_DATASET` names a dataset other than `production`
+  (a demo can never publish to startupstory.ca). Without a token, saving works and staging/publishing answer 503.
+- **CORS:** additionally every `https://*-ttfc-projects.vercel.app` preview (admin and site) and localhost on any port.
+- `JWT_SECRET` is generated per boot when unset (sign-ins end on restart). `PORT` as usual.
+
+Render (free web service): build `npm install && npm run demo:prepare`, start `npm start`, env `SS_DEMO=1`,
+`SS_DEMO_PASSWORD=<secret>`, optional `JWT_SECRET`, `SS_SITE_URL`. Point the admin at it with
+`VITE_ADMIN_API_URL=https://<service>.onrender.com/api` and the site with `NEXT_PUBLIC_SS_API=https://<service>.onrender.com`.
+
 ## Roles
 
 `writer < editor < admin`, stored in `User.brandRole` for StartupStory accounts (no role = writer). TTFC staff
@@ -95,3 +126,12 @@ offering prices or placement revenue, see only their own interviews, stories and
   them. Shortlisting a submission publishes its startup only with `{ publishStartup: true }`.
 - **Interviews**: `DELETE /api/console/ss/interviews/:id` (admin) added; audio is kept 180 days (`deleteAfter`).
 - **Overview**: for writers `leadsQualified` is `null` and `placementsEndingSoon` is `[]`.
+- **`ssSettings.social`** is an object `{ linkedin, x, instagram, youtube }` of URLs (as the site's Sanity schema and
+  the panel have it), not a link list.
+- **`GET /api/console/ss/staff/options`** (editor+): `{ items: [{ id, name }] }`, who a lead can be assigned to
+  (`GET /staff`, with emails and roles, stays admin-only).
+- **Writers may list published sections and authors** (`GET /api/cms-ss/section|author`, the story editor's pickers);
+  `?drafts=1` adds unsent work for editors only (and a writer's own stories).
+- **Leads** carry `contactLog` (`[{ date, method, notes }]`, the notes added with `PATCH { note }`).
+- **`GET /api/public/ss/startups/:slug`**: each round carries `startup { slug, name, logoUrl }`, as in `/funding`.
+- The Get featured notification links to `/admin/ss/submissions` (the admin's route).

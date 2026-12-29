@@ -148,7 +148,7 @@ export function makeSsPublicRouter(deps = defaultSsPublicDeps(), {
       if (!st) return res.status(404).json({ error: "Not found" });
       const [featured, rounds, live] = await Promise.all([featuredMap([slug]), deps.rounds({ startupId: st._id, status: "published" }, 50), liveOf("startup", [slug])]);
       cached(res);
-      res.json({ startup: startupPublic(st, featured), rounds: rounds.map((r) => roundPublic(r)), placements: live.map((x) => placementPublic(x.placement, x.type)) });
+      res.json({ startup: startupPublic(st, featured), rounds: rounds.map((r) => roundPublic(r, st)), placements: live.map((x) => placementPublic(x.placement, x.type)) });
     } catch (err) { oops(res, err); }
   });
 
