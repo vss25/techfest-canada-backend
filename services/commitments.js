@@ -119,7 +119,7 @@ export function commitmentDTO(c, today = torontoDay()) {
       raisedByName: c.flag.raisedByName || "", raisedAt: iso(c.flag.raisedAt),
       resolvedByName: c.flag.resolvedByName || "", resolvedAt: iso(c.flag.resolvedAt), resolution: c.flag.resolution || "",
     } : null,
-    source: c.source || "manual", createdByName: c.createdByName || "", createdAt: iso(c.createdAt), updatedAt: iso(c.updatedAt),
+    source: c.source || "manual", proposalId: c.proposalId ? String(c.proposalId) : "", createdByName: c.createdByName || "", createdAt: iso(c.createdAt), updatedAt: iso(c.updatedAt),
   };
 }
 

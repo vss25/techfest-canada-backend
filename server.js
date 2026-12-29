@@ -94,6 +94,7 @@ import museLinkedinBridgeRouter from "./routes/museLinkedinBridge.js"; // the fr
 import salesEventRouter from "./routes/salesEvent.js"; // Sales for one event: past participants to reconnect with, reach-outs, this event's sales
 import contentCalendarRouter from "./routes/contentCalendar.js"; // Marketing › Social media calendar: planned items, spreadsheet upload, mark done
 import expleeRouter, { startExpleeSync } from "./routes/explee.js"; // Sales › Hot leads: Explee's hot leads, synced every 10 minutes
+import proposalsRouter from "./routes/proposals.js"; // Sales › Proposals: what sales sent, stage, last action, next follow-up
 import commitmentsRouter, { startCommitmentReminders } from "./routes/commitments.js"; // Home › My work: tasks, flags, morning reminders
 import cmsRouter, { siteFileBody, uploadSiteFile } from "./routes/cms.js"; // edit Sanity speakers/partners from the admin panel
 import { requireManagementAdmin } from "./middleware/adminAuth.js";
@@ -260,6 +261,7 @@ app.use("/api/console/waitlist", waitlistAdminRouter); // 2027 waitlist: the lis
 app.use("/api/console/sales-event", salesEventRouter); // past participants + this event's sales (before the console router)
 app.use("/api/console/content-calendar", contentCalendarRouter); // content calendar items (before the console router)
 app.use("/api/console/explee", expleeRouter); // Sales › Hot leads (before the console router)
+app.use("/api/console/proposals", proposalsRouter); // Sales › Proposals (before the console router)
 app.use("/api/console/commitments", commitmentsRouter); // Home › My work: tasks and flags (before the console router)
 app.use("/api/console/linkedin-posts", linkedinPostsRouter); // Marketing › LinkedIn posts for my profile (management; before the console router)
 app.use("/api/muse/linkedin-posts", museLinkedinBridgeRouter); // the free Muse bridge: queued rounds in, finished drafts back (key-gated, inert while its env vars are unset)
