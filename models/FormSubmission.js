@@ -8,7 +8,7 @@ import mongoose from "mongoose";
 const str = { type: String, default: "" };
 
 const formSubmissionSchema = new mongoose.Schema({
-  form: { type: String, required: true, enum: ["volunteer", "speaker", "exhibit", "sponsor", "partnership", "inquiry", "session"] },
+  form: { type: String, required: true, enum: ["volunteer", "speaker", "exhibit", "sponsor", "partnership", "inquiry", "session", "startupstory-feature"] },
 
   // Who
   name: str, firstName: str, lastName: str,
@@ -23,7 +23,12 @@ const formSubmissionSchema = new mongoose.Schema({
   source: { type: String, enum: ["website", "recovered"], default: "website" },
 
   // Staff
-  status: { type: String, enum: ["new", "contacted", "accepted", "declined", "archived"], default: "new" },
+  // StartupStory's Get featured form (startupstory-feature) uses new | shortlisted | declined | spam
+  // (/api/console/ss/submissions); TTFC's admin list never shows those rows (services/formSubmissions.js).
+  status: { type: String, enum: ["new", "contacted", "accepted", "declined", "archived", "shortlisted", "spam"], default: "new" },
+  startupId: { type: mongoose.Schema.Types.ObjectId, ref: "Startup", default: undefined },
+  leadId: { type: mongoose.Schema.Types.ObjectId, ref: "Lead", default: undefined },
+  locale: { type: String, default: undefined },
   notes: str,
   updatedBy: str,
   statusChangedAt: Date,
