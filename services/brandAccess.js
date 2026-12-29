@@ -11,8 +11,39 @@
 ========================================================= */
 
 export const BRAND_ROLE = "brand";
-export const BRANDS = ["onsite"];
-export const BRAND_LABELS = { onsite: "ON:SITE" };
+export const BRANDS = ["onsite", "startupstory"];
+export const BRAND_LABELS = { onsite: "ON:SITE", startupstory: "StartupStory" };
+
+/* The brands whose pages live in TTFC's own Sanity project as brandPage documents (routes/cms.js). StartupStory
+   (Dec 29 2026, startupstory.ca) has its own Sanity project and its own routes (/api/console/ss, /api/cms-ss), so
+   a StartupStory account never edits anything in TTFC's project. */
+export const PAGE_BRANDS = ["onsite"];
+
+/* Per-brand settings (StartupStory, Dec 29 2026; docs/startupstory.md). Read at call time so env changes in tests
+   apply. Holds the NAME of the env var with the Sanity write token, never the token. */
+export function brandConfig(env = process.env) {
+  return {
+    onsite: { label: BRAND_LABELS.onsite, corsOrigins: [] },
+    startupstory: {
+      label: BRAND_LABELS.startupstory,
+      siteUrl: "https://startupstory.ca",
+      corsOrigins: ["https://startupstory.ca", "https://www.startupstory.ca", "http://localhost:3000"],
+      sanity: { projectId: env.SS_SANITY_PROJECT_ID || "jqlny6yt", dataset: env.SS_SANITY_DATASET || "production", tokenEnv: "SS_SANITY_WRITE_TOKEN" },
+      inbox: env.SS_INBOX || "hello@startupstory.ca",
+    },
+  };
+}
+export const BRAND_CONFIG = brandConfig();
+
+/* StartupStory roles (User.brandRole, with role "brand" and brand "startupstory"). TTFC staff who pass requireAdmin
+   count as "admin". Ranked writer < editor < admin (middleware/ssAuth.js requireSS). */
+export const SS_BRAND = "startupstory";
+export const SS_ROLES = ["writer", "editor", "admin"];
+export const ssRank = (role) => SS_ROLES.indexOf(role);
+/** A brandRole from the console, or "" when it isn't one. */
+export const cleanSsRole = (v) => { const r = typeof v === "string" ? v.trim().toLowerCase() : ""; return SS_ROLES.includes(r) ? r : ""; };
+/** The StartupStory role of a brand account: its brandRole, "writer" when it has none (least access). "" for anyone else. */
+export const ssRoleOfBrandUser = (user) => (brandOf(user) === SS_BRAND ? cleanSsRole(user.brandRole) || "writer" : "");
 
 export const BRAND_FORBIDDEN = "This account can only edit its own website's pages.";
 export const BRAND_FORBIDDEN_CODE = "brand_forbidden";
@@ -27,6 +58,7 @@ export const brandOf = (user) => (user?.role === BRAND_ROLE ? cleanBrand(user.br
 /** Does this document id belong to the brand's pages? */
 export function ownsPage(brand, id) {
   const b = cleanBrand(brand);
+  if (!PAGE_BRANDS.includes(b)) return false;
   return !!b && typeof id === "string" && id.startsWith(`brandPage-${b}-`) && /^brandPage-[a-z0-9]+(-[a-z0-9]+)+$/.test(id);
 }
 
@@ -43,7 +75,7 @@ export function ownsPage(brand, id) {
    everyone's changes, previews. */
 export function brandAllows(brand, { method, path, query, body } = {}) {
   const b = cleanBrand(brand);
-  if (!b) return false;
+  if (!PAGE_BRANDS.includes(b)) return false; // StartupStory: nothing in TTFC's project (its own /api/cms-ss)
   const m = String(method || "").toUpperCase();
   const p = String(path || "").replace(/\/$/, "");
   const draft = query?.draft === "1";
