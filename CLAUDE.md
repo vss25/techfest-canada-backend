@@ -62,6 +62,10 @@ WAITLIST_INBOX          # default enquire@thetechfestival.com (comma-separate fo
 # Optional — "New ticket" emails to the organisers
 PURCHASE_ALERT_TO       # default vishwa@, lubna@, shweta@ and baldeep@thetechfestival.com (comma-separate for several)
 
+# Optional — StartupStory demo mode (a separate staging service ONLY; docs/startupstory.md "Demo mode")
+SS_DEMO               # "1": in-memory MongoDB, fake data, no email / payments / outbound services. Refuses to start if MONGO_URI is set
+SS_DEMO_PASSWORD      # required with SS_DEMO=1 (≥ 10 chars): the demo accounts' password. Env only, never commit it
+
 # Optional — Web Push for the web app (both or neither). Unset = a pair made once and kept in MongoDB (no setup)
 VAPID_PUBLIC_KEY
 VAPID_PRIVATE_KEY
@@ -597,3 +601,12 @@ The owner: "I want the abandoned cart session saved especially when someone adds
 - **Private**: MongoDB only, never Sanity. Rows are removed 180 days after the buyer last touched the cart (TTL index on `lastSeenAt`, `ABANDONED_CART_TTL_DAYS`).
 
 **Saves out of order (Dec 17 2026).** A buyer moving quickly between fields started overlapping saves, and an older one landing last left the cart with only the first field. The website now sends one save at a time and numbers each (`seq`, a clock reading that only goes up; frontend `src/lib/cartSave.js`); the server stores it as `clientSeq` and a save whose `seq` is not above it changes nothing (`saveFilter` in `services/abandonedCarts.js`, used by the upsert and its duplicate-key retry). No `seq` (an older page) = saved as it comes. Tests: "saves that overlap and arrive out of order" in `test/abandoned-carts-db.test.js`.
+
+## StartupStory.ca (Dec 29 2026, branch feat/startupstory)
+
+The third brand: its own Sanity project (`jqlny6yt`, never TTFC's), admin API `/api/console/ss` + `/api/cms-ss`
+(`middleware/ssAuth.js` `requireSS` / `ssNeeds`: writer < editor < admin, TTFC staff = admin), public API
+`/api/public/taxonomy/5x5` and `/api/public/ss/*`. Every env var is optional (503 `not_configured` without it).
+Setup, env vars, seeding and deviations from the contract: `docs/startupstory.md`. A StartupStory account must get
+403 from every TTFC admin route (`test/startupstory-access.test.js`); its leads (`Lead.brand`) and Get featured
+submissions stay out of TTFC's lists.

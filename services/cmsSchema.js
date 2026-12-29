@@ -1,4 +1,5 @@
 import { parseVideoUrl } from "./videoLinks.js";
+import { cleanPortableText } from "./portableText.js";
 /* Field rules for the Sanity types the admin panel edits — mirrors
    techfest-canada/schemaTypes in the website repo. Pure, unit-tested. */
 
@@ -601,6 +602,11 @@ export function cleanSteps(v) {
 export function toSanityPatch(type, body, { creating, draft = false }) {
   const fields = CMS_FIELDS[type];
   if (!fields) return { set: {}, unset: [], error: "Unknown content type" };
+  return patchForFields(fields, body, { creating, draft });
+}
+
+/** toSanityPatch for any field list (StartupStory's types, services/ssCmsSchema.js, use the same kinds). Pure. */
+export function patchForFields(fields, body, { creating, draft = false }) {
   const set = {};
   const unset = [];
   for (const [key, rule] of Object.entries(fields)) {
@@ -759,6 +765,50 @@ export function toSanityPatch(type, body, { creating, draft = false }) {
         if (!out.rows.length) { unset.push(key); break; }
         set[key] = out.rows; break;
       }
+      /* StartupStory (Dec 29 2026, services/ssCmsSchema.js). No TTFC type uses these kinds. */
+      case "portableText": {
+        const out = cleanPortableText(v);
+        if (out.error) return { set, unset, error: `${key}: ${out.error}` };
+        if (!out.rows.length) { unset.push(key); break; }
+        set[key] = out.rows; break;
+      }
+      case "slug": {
+        const sl = String(typeof v === "object" ? v?.current ?? "" : v).trim().toLowerCase();
+        if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(sl) || sl.length > 120) return { set, unset, error: `${key}: small letters, numbers and dashes only` };
+        set[key] = { _type: "slug", current: sl }; break;
+      }
+      case "strings": {
+        if (!Array.isArray(v)) return { set, unset, error: `${key} must be a list` };
+        const out = [...new Set(v.map((x) => String(x ?? "").trim()).filter(Boolean))];
+        if (out.length > (rule.maxItems || 50)) return { set, unset, error: `${key}: at most ${rule.maxItems || 50}` };
+        if (rule.values && out.some((x) => !rule.values.includes(x))) return { set, unset, error: `${key}: unknown value` };
+        if (rule.pattern && out.some((x) => !rule.pattern.test(x))) return { set, unset, error: `${key}: unknown value` };
+        if (out.some((x) => x.length > (rule.max || 120))) return { set, unset, error: `${key}: a value is too long` };
+        if (!out.length) { unset.push(key); break; }
+        set[key] = out; break;
+      }
+      case "linkList": {
+        if (!Array.isArray(v)) return { set, unset, error: `${key} must be a list` };
+        if (v.length > 40) return { set, unset, error: `${key}: at most 40 links` };
+        const out = [];
+        for (const [i, item] of v.entries()) {
+          const label = String(item?.label ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+          const labelFr = String(item?.labelFr ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+          if (!label && !item?.href) continue;
+          const h = cleanHref(item?.href);
+          if (!label || !h) return { set, unset, error: `${key}: every link needs a label and a page of the site, an https link or mailto:` };
+          out.push({ _key: `l${i}${label.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10)}`, label, ...(labelFr ? { labelFr } : {}), href: h });
+        }
+        if (!out.length) { unset.push(key); break; }
+        set[key] = out; break;
+      }
+      case "obj": {
+        if (typeof v !== "object" || Array.isArray(v)) return { set, unset, error: `${key} must be an object` };
+        const inner = patchForFields(rule.fields, v, { creating: false, draft });
+        if (inner.error) return { set, unset, error: `${key}.${inner.error}` };
+        if (!Object.keys(inner.set).length) { unset.push(key); break; }
+        set[key] = inner.set; break;
+      }
       case "homeSections": {
         const out = cleanHomeSections(v);
         if (out.error) return { set, unset, error: `${key}: ${out.error}` };
@@ -781,6 +831,7 @@ export function toSanityPatch(type, body, { creating, draft = false }) {
         const id = typeof v === "object" ? String(v.asset || "") : String(v);
         if (!/^image-[A-Za-z0-9]+-\d+x\d+-[a-z0-9]+$/.test(id)) return { set, unset, error: `${key}: upload the image first` };
         const out = { _type: "image", asset: { _type: "reference", _ref: id } };
+        if (rule.alt && typeof v === "object" && v.alt) out.alt = String(v.alt).replace(/\s+/g, " ").trim().slice(0, 300); // StartupStory heroImage
         if (typeof v === "object") {
           const crop = cleanBox(v.crop, ["top", "bottom", "left", "right"]);
           const hotspot = cleanBox(v.hotspot, ["x", "y", "width", "height"]);
@@ -816,7 +867,11 @@ export function toSanityPatch(type, body, { creating, draft = false }) {
 const REQUIRED_WORDS = { image: "photo", logo: "logo", title: "title", endTime: "end time", time: "start time", url: "link", order: "order number", day: "day", company: "company", name: "name", city: "city", type: "type", year: "year", category: "category" };
 const REQUIRED_WORDS_BY_TYPE = { speaker: { title: "job title", name: "full name" } };
 export function missingRequired(type, doc = {}) {
-  const fields = CMS_FIELDS[type];
+  return missingRequiredFor(CMS_FIELDS[type], doc, REQUIRED_WORDS_BY_TYPE[type]);
+}
+
+/** missingRequired for any field list. */
+export function missingRequiredFor(fields, doc = {}, words = {}) {
   if (!fields) return [];
   const out = [];
   for (const [key, rule] of Object.entries(fields)) {
@@ -824,7 +879,7 @@ export function missingRequired(type, doc = {}) {
     const v = doc?.[key];
     const empty = rule.kind === "image" ? !(v?.asset?._ref || (typeof v === "string" && v))
       : v === undefined || v === null || (typeof v === "string" && !v.trim());
-    if (empty) out.push(REQUIRED_WORDS_BY_TYPE[type]?.[key] || REQUIRED_WORDS[key] || key);
+    if (empty) out.push(words?.[key] || REQUIRED_WORDS[key] || key);
   }
   return out;
 }

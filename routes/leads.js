@@ -30,7 +30,8 @@ router.get("/", authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const { page = 1, limit = 100, status, assignedTo, search } = req.query;
     
-    const query = {};
+    // TTFC's leads only: StartupStory's (brand "startupstory", Dec 29 2026) are in /api/console/ss/leads.
+    const query = { brand: { $in: [null, ""] } };
     
     if (status && status !== "all") {
       query.status = String(status);

@@ -109,7 +109,14 @@ const userSchema = new mongoose.Schema(
     // in the admin panel they see and edit that site's pages and nothing else.
     brand: {
       type: String,
-      enum: ["onsite"]
+      enum: ["onsite", "startupstory"]
+    },
+
+    // StartupStory (Dec 29 2026): with role "brand", brand "startupstory" only. writer < editor < admin
+    // (services/brandAccess.js SS_ROLES, middleware/ssAuth.js requireSS). Unset = writer.
+    brandRole: {
+      type: String,
+      enum: ["writer", "editor", "admin"]
     },
 
     provider: {

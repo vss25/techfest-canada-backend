@@ -5,3 +5,5 @@ node_modules/
 .env
 .env.*
 
+# StartupStory demo mode: the in-memory MongoDB binary (npm run demo:prepare)
+.cache/

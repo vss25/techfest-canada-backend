@@ -13,6 +13,9 @@
        (techfest-canada-frontend-…-ttfc-projects.vercel.app) and the
        staging website's own address (staging.thetechfestival.com)
      - local development on the usual Vite ports
+     - every sister brand's own sites (services/brandAccess.js brandConfig corsOrigins: startupstory.ca, Dec 29
+       2026) and StartupStory's Vercel previews (startupstory-….vercel.app)
+     - in StartupStory demo mode only (SS_DEMO=1): every *-ttfc-projects.vercel.app preview and localhost on any port
      - anything in CORS_EXTRA_ORIGINS (comma-separated exact
        origins, e.g. a staging domain or a Cloudflare Pages
        address once the site moves)
@@ -20,6 +23,8 @@
    browser blocks it, and no 500. Requests without an Origin
    (the apps, Stripe, servers, curl) are unaffected.
 ========================================================= */
+
+import { brandConfig } from "./brandAccess.js";
 
 export const FIXED_ORIGINS = [
   "https://www.thetechfestival.com",
@@ -31,7 +36,12 @@ export const FIXED_ORIGINS = [
 ];
 
 const VERCEL_PREVIEW = /^https:\/\/techfest-canada-frontend-[a-z0-9-]{1,80}-ttfc-projects\.vercel\.app$/;
+const SS_VERCEL_PREVIEW = /^https:\/\/startupstory-[a-z0-9-]{1,80}\.vercel\.app$/;
 const LOCAL_DEV = /^http:\/\/(localhost|127\.0\.0\.1):(5173|5174|4173|3000)$/;
+// StartupStory demo mode only (SS_DEMO=1, services/ssDemo.js): any Vercel preview of the team's projects (the admin
+// techfest-canada-frontend-…, the site startupstory-web-…) and localhost on any port.
+const DEMO_PREVIEW = /^https:\/\/[a-z0-9-]{1,120}-ttfc-projects\.vercel\.app$/;
+const DEMO_LOCAL = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 
 export function extraOrigins(env = process.env) {
   return String(env.CORS_EXTRA_ORIGINS || "")
@@ -47,6 +57,9 @@ export function originAllowed(origin, env = process.env) {
   if (FIXED_ORIGINS.includes(o)) return true;
   if (VERCEL_PREVIEW.test(o)) return true;
   if (LOCAL_DEV.test(o)) return true;
+  if (Object.values(brandConfig(env)).some((b) => (b.corsOrigins || []).includes(o))) return true;
+  if (SS_VERCEL_PREVIEW.test(o)) return true;
+  if (String(env.SS_DEMO || "") === "1" && (DEMO_PREVIEW.test(o) || DEMO_LOCAL.test(o))) return true;
   return extraOrigins(env).includes(o);
 }
 

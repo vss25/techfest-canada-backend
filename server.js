@@ -1,9 +1,13 @@
 // server.js
+// StartupStory demo mode (SS_DEMO=1, a staging server on fake data): checked, and the environment made safe, before any
+// other module loads (services/ssDemoBoot.js). Unset: DEMO is false and nothing changes.
+import { DEMO } from "./services/ssDemoBoot.js";
 import dotenv from "dotenv";
 // TTFC_IMPORT_ONLY=1: a test imports this file for the app alone (test/volunteer-panel-db.test.js walks every route):
 // no .env, no database, no jobs, no listening. Unset (production, npm start, npm run dev): everything as always.
 const IMPORT_ONLY = process.env.TTFC_IMPORT_ONLY === "1";
-if (!IMPORT_ONLY) dotenv.config();
+// Demo mode never reads .env (it could hold the real MONGO_URI and keys): its environment is the server's own.
+if (!IMPORT_ONLY && !DEMO) dotenv.config();
 import express from "express";
 import mongoose from "mongoose";
 import { startPriceScheduler } from "./services/scheduledPrices.js";
@@ -28,6 +32,11 @@ import EventConfigModel from "./models/EventConfig.js";
 import { copyDefaultsToBriefingsOnce } from "./services/ticketTypeDefaults.js";
 import EmailTemplateModel from "./models/EmailTemplate.js";
 import { clearRightsCache } from "./services/rightsStore.js";
+// StartupStory (Dec 29 2026, startupstory.ca, docs/startupstory.md): its admin, its own Sanity project, its public API.
+import ssConsoleRouter from "./routes/ssConsole.js";
+import cmsSsRouter from "./routes/cmsSs.js";
+import ssPublicRouter from "./routes/ssPublic.js";
+import { startSsJobs } from "./services/ssInterviews.js";
 import { clearExhibitorCache } from "./services/exhibitorCache.js";
 import UserModel from "./models/User.js";
 import { AdminAudit, AppContent } from "./models/Admin.js";
@@ -156,6 +165,8 @@ app.use(
 app.post("/api/cms/upload-file", requireManagementAdmin, siteFileBody, uploadSiteFile);
 // CMS uploads (speaker photos, logos) need a bigger body than everything else.
 app.use("/api/cms", express.json({ limit: "9mb" }), cmsRouter);
+// StartupStory's content (its own Sanity project; photos arrive as base64 like /api/cms's).
+app.use("/api/cms-ss", express.json({ limit: "9mb" }), cmsSsRouter);
 // "I'm attending" Post to LinkedIn: the finished image arrives as a base64 PNG.
 app.post("/api/attending/post", express.json({ limit: "9mb" }), attendingPostDraft);
 // A Catalyst Awards winner's certificate, posted to LinkedIn from /awards/winners/<id> (a base64 JPEG, 2 MB at most).
@@ -276,6 +287,8 @@ app.use("/api/console/mous", mousRouter); // MOU drafts: build, review, export P
 app.use("/api/console/people", peopleRouter); // People directory, profiles, staff RSVPs (before the console router)
 app.use("/api/console/summary", eventSummaryRouter); // Event summary: passes, RSVPs, meals, check-in (read only, before the console router)
 app.use("/api/console/organisations", consoleOrganisationsRouter); // Attending organisations: hide, merge, logos (before the console router)
+app.use("/api/console/ss", ssConsoleRouter); // StartupStory's admin: writers, editors, admins and TTFC staff (middleware/ssAuth.js; before the console router)
+app.use("/api/public", ssPublicRouter);      // StartupStory's public API: /taxonomy/5x5, /ss/* (no sign-in, cached, rate-limited)
 app.use("/api/console", consoleRouter);     // admin console (staff only)
 app.use("/api/files", filesRouter);         // GET /post/:id, /avatar/:id, /company-logo/:id
 app.use("/api/complete-profile", completeProfileRouter); // GET/POST ?t=&s= (no login)
@@ -300,7 +313,18 @@ app.get("/", (req, res) => {
 // Reads from the primary whatever MONGO_URI says (options here win over the URI's), so a post, comment or message
 // someone just wrote is always found by the next request (no read-after-write gap on a lagging secondary).
 // Not when a test imports this file for the app alone (IMPORT_ONLY, above).
-if (!IMPORT_ONLY) mongoose
+// Demo mode (SS_DEMO=1): an in-memory MongoDB, the fake data, and StartupStory's own minute job only (services/ssDemo.js).
+if (!IMPORT_ONLY && DEMO) startDemo().catch((err) => { console.error("❌ Demo mode failed to start:", err?.message || err); process.exit(1); });
+async function startDemo() {
+  const { startDemoMongo, seedDemo } = await import("./services/ssDemo.js");
+  const db = await startDemoMongo();
+  await mongoose.connect(db.uri, { readPreference: "primary" });
+  console.log("✅ MongoDB connected (demo, in memory)");
+  await seedDemo({ password: process.env.SS_DEMO_PASSWORD });
+  startSsJobs();
+}
+
+if (!IMPORT_ONLY && !DEMO) mongoose
   .connect(process.env.MONGO_URI, { readPreference: "primary" })
   .then(() => {
     console.log("✅ MongoDB connected"); repairStripeSyncOnce(); startPriceScheduler();
@@ -333,6 +357,8 @@ if (!IMPORT_ONLY) mongoose
     migratePassNamesOnce({ Attendee: AttendeeModel, EmailTemplate: EmailTemplateModel, AppContent, AdminAudit });
     // Every Briefing without its own tickets gets a copy of the defaults (Nov 22 2026: own prices per event).
     copyDefaultsToBriefingsOnce({ EventConfig: EventConfigModel });
+    // Every minute, one server: StartupStory's finished interview transcripts and story sponsor labels (services/ssInterviews.js).
+    startSsJobs();
   })
   .catch((err) => console.error("❌ MongoDB connection error:", err));
 

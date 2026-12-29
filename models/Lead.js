@@ -56,10 +56,20 @@ const leadSchema = new mongoose.Schema({
   becameHotAt: { type: Date, default: null },
   repliedAt: { type: Date, default: null },
   hiddenFromStaff: { type: Boolean, default: false },    // management hid this lead from staff (Sales › Hot leads)
+  // StartupStory (Dec 29 2026, docs/startupstory.md). brand unset / "" = TTFC (every lead before this; no default, so
+  // TTFC's leads are stored and answered exactly as before); "startupstory" leads
+  // are listed only in /api/console/ss/leads, never in TTFC's /api/leads. source may then be startupstory-feature,
+  // startupstory-claim, sendler or import.
+  brand: { type: String },
+  ssStage: { type: String, enum: ["new", "contacted", "proposal", "won", "nurture", "lost"] },
+  startupId: { type: mongoose.Schema.Types.ObjectId, ref: "Startup" },
+  offeringKeys: { type: [String], default: undefined },
+  ownerId: { type: String },                // StartupStory: the writer who brought it in ("own" leads)
 }, {
   timestamps: true
 });
 
+leadSchema.index({ brand: 1, ssStage: 1, createdAt: -1 });
 leadSchema.index({ expleePersonId: 1 }, { unique: true, partialFilterExpression: { expleePersonId: { $type: "string" } } });
 
 const Lead = mongoose.models.Lead || mongoose.model("Lead", leadSchema);

@@ -1,7 +1,7 @@
 import { videoInfo } from "../services/videoLinks.js";
 import express from "express";
 import { requireBrandPages } from "../middleware/adminAuth.js";
-import { BRANDS } from "../services/brandAccess.js";
+import { PAGE_BRANDS } from "../services/brandAccess.js";
 import { AdminAudit } from "../models/Admin.js";
 import { requireManagement } from "../middleware/adminAuth.js";
 import { draftId, publishedId, publishedFromDraft, previewQueryError, eventKeyFor, eventConfigFields } from "../services/cmsDrafts.js";
@@ -500,7 +500,7 @@ router.post("/:type", async (req, res, next) => {
         if (taken?.result || await CmsChange.exists({ docId: id })) return res.status(409).json({ error: `${ONE_DOC[type]} already exists. Edit it instead.` });
       } else if (type === "brandPage") {
         // One page per brand and address: the id is built from both, so a second one cannot be made.
-        if (!BRANDS.includes(set.brand)) return res.status(400).json({ error: "Unknown brand" });
+        if (!PAGE_BRANDS.includes(set.brand)) return res.status(400).json({ error: "Unknown brand" });
         if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(set.slug || "")) return res.status(400).json({ error: "A page address uses small letters, numbers and dashes only" });
         id = `brandPage-${set.brand}-${set.slug}`;
         const taken = await query(`count(*[_id in [$id, $d]])`, { id, d: draftId(id) });

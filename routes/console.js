@@ -1025,7 +1025,9 @@ router.patch("/pavilion-applications/:id", async (req, res) => {
    email, phone, company, job title and message. Bots are hidden unless
    ?spam=1 (then only those are listed). `counts` is per form, without bots. */
 const formSpamScope = (req) => (req.query.spam === "1" ? { spam: true } : { spam: { $ne: true } });
-const formQuery = (req) => ({ ...submissionsFilter(req.query), ...formSpamScope(req) });
+// StartupStory's Get featured form (Dec 29 2026) has its own list (/api/console/ss/submissions): never in this one.
+const TTFC_FORMS_ONLY = { form: { $ne: "startupstory-feature" } };
+const formQuery = (req) => ({ ...TTFC_FORMS_ONLY, ...submissionsFilter(req.query), ...formSpamScope(req) });
 
 router.get("/form-submissions", async (req, res) => {
   const filter = formQuery(req);
@@ -1035,10 +1037,10 @@ router.get("/form-submissions", async (req, res) => {
   const [rows, total, all, spam, byForm, byStatus] = await Promise.all([
     FormSubmission.find(filter).sort({ createdAt: -1 }).skip(page * size).limit(size).lean(),
     FormSubmission.countDocuments(filter),
-    FormSubmission.countDocuments({ spam: { $ne: true } }),
-    FormSubmission.countDocuments({ spam: true }),
+    FormSubmission.countDocuments({ ...TTFC_FORMS_ONLY, spam: { $ne: true } }),
+    FormSubmission.countDocuments({ ...TTFC_FORMS_ONLY, spam: true }),
     FormSubmission.aggregate([{ $match: acrossForms }, { $group: { _id: "$form", n: { $sum: 1 } } }]),
-    FormSubmission.aggregate([{ $match: { ...(filter.form ? { form: filter.form } : {}), spam: { $ne: true } } }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
+    FormSubmission.aggregate([{ $match: { form: filter.form, spam: { $ne: true } } }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
   ]);
   const counts = Object.fromEntries(FORM_KEYS.map((k) => [k, 0]));
   for (const g of byForm) if (g._id in counts) counts[g._id] = g.n;

@@ -4,8 +4,36 @@ import Audience from "../models/Audience.js";
 import { requireAdmin } from "../middleware/adminAuth.js";
 import { sendUnsubscribeConfirmationEmail, sendWelcomeEmail } from "../services/emailService.js";
 import { recordUnsubscribe } from "../services/unsubscribe.js";
+import SsSubscriber from "../models/SsSubscriber.js";
+import { makeLimiter } from "../services/ticketAccess.js";
 
 const router = express.Router();
+
+/* StartupStory's The Daily Story (Dec 29 2026, docs/startupstory.md §5): POST /api/subscriptions
+   { list: "dailystory", email, consent: true, locale: "en" | "fr" } → { ok: true }. Explicit consent only; one row
+   per email and list in SsSubscriber (models/SsSubscriber.js says why not Subscription). A new route: TTFC's
+   /subscribe and the rest below are unchanged. Rate-limited per address and per email. */
+const ssListIp = makeLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
+const ssListEmail = makeLimiter({ max: 5, windowMs: 60 * 60 * 1000 });
+router.post("/", async (req, res) => {
+  const b = req.body && typeof req.body === "object" ? req.body : {};
+  if (b.list !== "dailystory") return res.status(400).json({ ok: false, error: "Unknown list" });
+  const email = String(b.email || "").trim().toLowerCase().slice(0, 200);
+  if (!/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email)) return res.status(400).json({ ok: false, field: "email", error: "Enter a valid email address." });
+  if (b.consent !== true) return res.status(400).json({ ok: false, field: "consent", error: "Please confirm you'd like to receive The Daily Story." });
+  if (!ssListIp.hit(String(req.ip || "unknown")) || !ssListEmail.hit(email)) return res.status(429).json({ ok: false, error: "Too many requests. Please try again later." });
+  try {
+    const locale = b.locale === "fr" ? "fr" : "en";
+    await SsSubscriber.updateOne({ email, list: "dailystory" },
+      { $set: { subscribed: true, consentAt: new Date(), locale, unsubscribedAt: null }, $setOnInsert: { email, list: "dailystory", source: "website" } },
+      { upsert: true });
+    res.json({ ok: true });
+  } catch (err) {
+    if (err?.code === 11000) return res.json({ ok: true });
+    console.error("DAILY STORY SIGNUP ERROR:", err?.name || "error");
+    res.status(500).json({ ok: false, error: "Something went wrong. Please try again." });
+  }
+});
 
 async function addToNewsletterAudience(email) {
   try {
