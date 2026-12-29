@@ -26,7 +26,8 @@ const commitmentSchema = new mongoose.Schema({
     resolvedAt: { type: Date, default: null },
     resolution: { type: String, default: "" },
   },
-  source: { type: String, default: "manual" },       // manual | flag (later: meeting, contract)
+  source: { type: String, default: "manual" },       // manual | flag | proposal (later: meeting, contract)
+  proposalId: { type: mongoose.Schema.Types.ObjectId, default: null }, // Dec 29 2026: a Sales › Proposals follow-up
   createdById: { type: mongoose.Schema.Types.ObjectId, default: null },
   createdByName: { type: String, default: "" },
 }, { timestamps: true, versionKey: false });
