@@ -3,6 +3,11 @@ import FormSubmission from "../models/FormSubmission.js";
 import { sendFormSubmissionEmail } from "../services/emailService.js";
 import { makeFormSubmitHandler } from "../services/formSubmitHandler.js";
 import { makeSessionLookup, makeSessionPrepare } from "../services/sessionApply.js";
+import Startup from "../models/Startup.js";
+import Lead from "../models/Lead.js";
+import { makeSsFeatureHandler } from "../services/ssFeatureForm.js";
+import { SS_FEATURE_FORM, domainOf, nameKeyOf } from "../services/ssStartups.js";
+import { ssEmailDeps, ssInbox } from "../services/ssEmail.js";
 
 /* =========================================================
    Website forms — mounted at /api/forms
@@ -26,6 +31,29 @@ import { makeSessionLookup, makeSessionPrepare } from "../services/sessionApply.
 const router = express.Router();
 
 const site = String(process.env.FRONTEND_URL || "https://www.thetechfestival.com").replace(/\/+$/, "");
+
+/* StartupStory's Get featured form (Dec 29 2026, services/ssFeatureForm.js): its own handler and answer
+   ({ ok: true }), its own inbox (SS_INBOX). Before /:form, so TTFC's forms are exactly as they were. */
+const escRx = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+router.post(`/${SS_FEATURE_FORM}`, makeSsFeatureHandler({
+  saveSubmission: (doc) => FormSubmission.create(doc),
+  updateSubmission: (id, set) => FormSubmission.updateOne({ _id: id }, { $set: set }),
+  findStartups: (v) => {
+    const or = [];
+    const key = nameKeyOf(v.company);
+    if (key) or.push({ nameKey: key });
+    const d = domainOf(v.website);
+    if (d) or.push({ website: new RegExp(`^https?://(www\\.)?${escRx(d)}(/|$)`, "i") });
+    return or.length ? Startup.find({ $or: or }).select("_id slug name nameKey website").limit(20).lean() : [];
+  },
+  slugTaken: async (slug) => !!(await Startup.exists({ slug })),
+  createStartup: (doc) => Startup.create(doc),
+  findOpenLead: ({ email, startupId }) => Lead.findOne({ brand: "startupstory", email, startupId, ssStage: { $nin: ["won", "lost"] } }).lean(),
+  createLead: (doc) => Lead.create(doc),
+  send: (msg) => ssEmailDeps.send(msg),
+  inbox: () => ssInbox(),
+  adminUrl: `${site}/admin/startupstory/submissions`,
+}));
 
 router.post("/:form", makeFormSubmitHandler({
   save: (doc) => FormSubmission.create(doc),
