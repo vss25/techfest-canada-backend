@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cleanLog, cleanProposal, defaultFollowUp, followUpEmail, followUpState, isOpenStage, proposalCounts, proposalDTO, sortProposals, taskFor,
+  afterAction, cleanLog, cleanProposal, defaultFollowUp, followUpEmail, followUpState, isOpenStage, nudgeDue, proposalCounts, proposalDTO,
+  prospectDTO, prospectKey, resetNudges, sharedInboxOwnerEmail, sortProposals, taskFor, waitingOnAfter,
 } from "../services/proposals.js";
 
 const T = "2026-12-29";
@@ -33,15 +34,59 @@ test("a logged action needs words and a day that has happened", () => {
   assert.equal(cleanLog({ kind: "weird", text: "x" }, T).entry.kind, "note");
 });
 
-test("an open proposal's follow-up defaults to a week after it was sent, never in the past; closed ones have none", () => {
-  assert.equal(defaultFollowUp({ stage: "sent", sentDay: "2026-12-26" }, T), "2027-01-02");
+test("an open ask's follow-up defaults to 2 days after the last action (or the send), never in the past; closed ones have none", () => {
+  assert.equal(defaultFollowUp({ stage: "sent", sentDay: "2026-12-28" }, T), "2026-12-30");
   assert.equal(defaultFollowUp({ stage: "sent", sentDay: "2026-12-01" }, T), T);
-  assert.equal(defaultFollowUp({ stage: "sent" }, T), "2027-01-05");
+  assert.equal(defaultFollowUp({ stage: "sent", sentDay: "2026-12-01", lastActionDay: "2026-12-29" }, T), "2026-12-31");
+  assert.equal(defaultFollowUp({ stage: "sent" }, T), "2026-12-31");
   assert.equal(defaultFollowUp({ stage: "sent", nextFollowUp: "2027-02-01" }, T), "2027-02-01");
   assert.equal(defaultFollowUp({ stage: "won", sentDay: "2026-12-26" }, T), "");
-  assert.equal(defaultFollowUp({ stage: "draft" }, T), "");
+  assert.equal(defaultFollowUp({ stage: "draft" }, T), "2026-12-31");
+  assert.equal(defaultFollowUp({ stage: "requested", lastActionDay: T }, T), "2026-12-31");
   assert.equal(isOpenStage("lost"), false);
+  assert.equal(isOpenStage("not_pursuing"), false);
   assert.equal(isOpenStage("verbal"), true);
+  assert.equal(afterAction("2026-12-28", T), "2026-12-30");
+});
+
+test("nudges: on the day it's due, then every 2 days; never closed, snoozed, ownerless or not yet due", () => {
+  const p = (o) => ({ stage: "sent", ownerId: "u1", nextFollowUp: T, lastNudgeDay: "", ...o });
+  assert.equal(nudgeDue(p(), T), true);
+  assert.equal(nudgeDue(p({ nextFollowUp: "2026-12-30" }), T), false);
+  assert.equal(nudgeDue(p({ nextFollowUp: "2026-12-20", lastNudgeDay: "2026-12-28" }), T), false);
+  assert.equal(nudgeDue(p({ nextFollowUp: "2026-12-20", lastNudgeDay: "2026-12-27" }), T), true);
+  assert.equal(nudgeDue(p({ stage: "won" }), T), false);
+  assert.equal(nudgeDue(p({ ownerId: null }), T), false);
+  assert.equal(nudgeDue(p({ snoozedUntil: "2027-01-05" }), T), false);
+  assert.equal(nudgeDue(p({ stage: "requested" }), T), true);
+  const r = resetNudges({ lastNudgeDay: T, nudgeCount: 3, snoozedUntil: "2027-01-05" });
+  assert.deepEqual(r, { lastNudgeDay: "", nudgeCount: 0, snoozedUntil: "" });
+  assert.equal(waitingOnAfter("reply"), "us");
+  assert.equal(waitingOnAfter("email"), "them");
+  assert.equal(waitingOnAfter("note", "us"), "us");
+  assert.equal(followUpState(p({ snoozedUntil: "2027-01-05", nextFollowUp: "2027-01-05" }), T), "snoozed");
+});
+
+test("prospects: names fold for matching; an ask's checklist and chasing are reported", () => {
+  assert.equal(prospectKey("D-Wave (D-Wave Commercial Inc.)"), "d wave");
+  assert.equal(prospectKey("d-wave Inc."), "d wave");
+  assert.equal(prospectKey("McCarthy Tétrault"), "mccarthy tetrault");
+  assert.equal(prospectKey("Smith & Co"), "smith and");
+  assert.match(cleanProposal({ askType: "poem" }).error, /kind of ask/);
+  const c = cleanProposal({ askType: "deck", checklist: [{ text: " Two speaking slots ", source: "meeting" }, { text: "" }, { text: "Logo", source: "weird", done: true }] });
+  assert.deepEqual(c.set.checklist, [{ text: "Two speaking slots", source: "meeting", done: false }, { text: "Logo", source: "manual", done: true }]);
+  const dto = proposalDTO({ _id: "a", organisation: "X", stage: "sent", sentDay: "2026-12-10", askType: "deck", checklist: [{ text: "a", done: true }, { text: "b" }],
+    log: [{ kind: "email", day: "2026-12-15" }, { kind: "call", day: "2026-12-20" }, { kind: "email", day: "2026-12-01" }, { kind: "nudge", day: T, toName: "Bal", channels: ["my_work"] }] }, { today: T });
+  assert.equal(dto.askTypeLabel, "Deck");
+  assert.equal(dto.checklistDone, 1);
+  assert.equal(dto.checklistTotal, 2);
+  assert.deepEqual(dto.chased, { count: 2, lastDay: "2026-12-20" });
+  assert.equal(dto.log[0].toName, "Bal");
+  const pr = prospectDTO({ _id: "p", name: "X", people: [] }, [dto, { ...dto, id: "b", open: false, nextFollowUp: "" }]);
+  assert.equal(pr.openAsks, 1);
+  assert.equal(sharedInboxOwnerEmail("Sales@thetechfestival.com"), "baldeep@thetechfestival.com");
+  assert.equal(sharedInboxOwnerEmail("enquire@thetechfestival.com"), "baldeep@thetechfestival.com");
+  assert.equal(sharedInboxOwnerEmail("lubna@thetechfestival.com"), "");
 });
 
 test("follow-up states, the list order and the counts", () => {
@@ -52,7 +97,7 @@ test("follow-up states, the list order and the counts", () => {
   ];
   assert.deepEqual(sortProposals(list, T).map((p) => p._id), ["overdue", "today", "soon", "none", "later", "won"]);
   assert.equal(followUpState(list[0], T), "closed");
-  assert.deepEqual(proposalCounts(list, T), { open: 5, overdue: 1, today: 1, week: 1, won: 1, lost: 0, noDate: 1 });
+  assert.deepEqual(proposalCounts(list, T), { open: 5, overdue: 1, today: 1, week: 1, won: 1, lost: 0, noDate: 1, snoozed: 0, noOwner: 5 });
 });
 
 test("the My work task: what to do, for whom, when; none when closed or undated", () => {

@@ -4,7 +4,6 @@ import User from "../models/User.js";
 import Commitment from "../models/Commitment.js";
 import Proposal from "../models/Proposal.js";
 import JobLock from "../models/JobLock.js";
-import AdminSetting from "../models/AdminSetting.js";
 import { AdminAudit } from "../models/Admin.js";
 import { requireAdmin, isManagement } from "../middleware/adminAuth.js";
 import { sendFormSubmissionEmail } from "../services/emailService.js";
@@ -225,12 +224,11 @@ const torontoHour = (now) => Number(new Intl.DateTimeFormat("en-CA", { timeZone:
 /** One morning's emails → { owners, tasks }. Exported for tests. */
 export async function sendReminders({ today = torontoDay() } = {}) {
   const rows = await Commitment.find({ status: "open", ownerId: { $ne: null }, dueDate: { $ne: "", $lte: addDays(today, 7) } }).lean();
-  // Dec 29 2026: Sales › Proposals follow-ups are tasks too, but they are emailed only once management
-  // turns on "proposals.emailReminders" (routes/proposals.js); until then they show in My work only.
-  const proposalsOn = (await AdminSetting.findOne({ key: "proposals.emailReminders" }).lean())?.value === true;
+  // Sales › Proposals follow-ups are tasks too, but never in this email: since Dec 30 2026 they're nudged
+  // every 2 days by routes/proposals.js runNudges (emailed only while "proposals.emailReminders" is on).
   const byOwner = new Map();
   for (const c of rows) {
-    if (c.source === "proposal" && !proposalsOn) continue;
+    if (c.source === "proposal") continue;
     const kind = reminderFor(c, today);
     if (!kind) continue;
     const k = String(c.ownerId);

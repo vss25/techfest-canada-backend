@@ -93,7 +93,7 @@ test("adding a proposal makes its follow-up task in My work for its owner, and e
   const p = r.body.item;
   pid = p.id;
   assert.equal(p.stage, "sent");
-  assert.equal(p.nextFollowUp, addDays(sent, 7));
+  assert.equal(p.nextFollowUp, today); // 2 days after the send is already past, so today
   assert.equal(p.ownerName, "Bal Seller");
   assert.equal(p.value, 15000);
   assert.equal(p.lastAction, "Proposal sent");
@@ -138,23 +138,27 @@ test("moving the task in My work moves the proposal's follow-up", { skip }, asyn
   assert.equal((await M.Proposal.findById(pid).lean()).nextFollowUp, day);
 });
 
-test("morning reminders leave proposal tasks out until management turns them on", { skip }, async () => {
+test("the morning task email leaves proposal tasks out; nudges email only once management turns them on", { skip }, async () => {
   const today = torontoDay();
-  await M.Proposal.updateOne({ _id: pid }, { $set: { nextFollowUp: today } });
+  await M.Proposal.updateOne({ _id: pid }, { $set: { nextFollowUp: today, lastNudgeDay: "" } });
   const p = await M.Proposal.findById(pid).lean();
   await M.Commitment.updateOne({ _id: p.taskId }, { $set: { dueDate: today } });
   outbox.length = 0;
-  let out = await commitments.sendReminders({ today });
-  assert.deepEqual(out, { owners: 0, tasks: 0 });
+  assert.deepEqual(await commitments.sendReminders({ today }), { owners: 0, tasks: 0 });
+  let out = await proposals.runNudges({ today });
+  assert.deepEqual(out, { asks: 1, people: 1, emailed: 0 });
+  assert.equal(outbox.length, 0);
   const no = await call("PUT", "/api/console/proposals/settings", { emailReminders: true }, sam);
   assert.equal(no.status, 403);
   const yes = await call("PUT", "/api/console/proposals/settings", { emailReminders: true }, mia);
   assert.deepEqual(yes.body, { emailReminders: true });
-  out = await commitments.sendReminders({ today });
-  assert.deepEqual(out, { owners: 1, tasks: 1 });
-  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(await commitments.sendReminders({ today }), { owners: 0, tasks: 0 });
+  await M.Proposal.updateOne({ _id: pid }, { $set: { lastNudgeDay: "" } });
+  out = await proposals.runNudges({ today });
+  assert.deepEqual(out, { asks: 1, people: 1, emailed: 1 });
   assert.deepEqual(outbox.map((m) => m.to[0]), ["bal.seller@example.com"]);
   await call("PUT", "/api/console/proposals/settings", { emailReminders: false }, mia);
+  await M.Proposal.updateOne({ _id: pid }, { $set: { lastNudgeDay: "", nudgeCount: 0 }, $pull: { log: { kind: "nudge" } } });
 });
 
 test("email-me sends the caller their own list only; the due list feeds Today", { skip }, async () => {
